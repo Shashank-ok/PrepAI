@@ -20,6 +20,7 @@ function local() {
       "node:sqlite",
     ) as typeof import("node:sqlite");
     db = new DatabaseSync(".data/workspace.db");
+    db.exec("PRAGMA secure_delete = ON");
     db.exec(
       "CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, value TEXT, expiry INTEGER)",
     );
@@ -46,14 +47,14 @@ async function write(id: string, value: unknown, expiry: number | null = null) {
       .run(id, JSON.stringify(value), expiry);
 }
 const scan = z.object({
-  id: z.string(),
+  id: z.string().max(80),
   resume: z.string().min(1).max(60000),
   jd: z.string().min(1).max(30000),
-  date: z.string(),
-  name: z.string(),
+  date: z.string().max(64),
+  name: z.string().max(512),
   level: z.number().int().min(0).max(3),
-  title: z.string(),
-  ai: z.string().optional(),
+  title: z.string().max(512),
+  ai: z.string().max(30000).optional(),
 });
 const workspace = z.object({
   scans: z.array(scan),
@@ -85,6 +86,25 @@ const workspace = z.object({
     }),
   ),
 });
+const maxBytes = 4_000_000;
+async function readBody(req: Request) {
+  if (!req.body || Number(req.headers.get("content-length")) > maxBytes)
+    return null;
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0,
+    text = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
 export async function POST(req: Request) {
   const fail = (error: string, status = 400) =>
     Response.json({ error }, { status });
@@ -96,12 +116,20 @@ export async function POST(req: Request) {
       return fail("Invalid request", 403);
     if ((process.env.RENDER || url || key) && !cloud)
       return fail("Connect Supabase before using this deployment.", 503);
-    if (Number(req.headers.get("content-length")) > 4000000)
-      return fail("Request too large", 413);
-    const raw = await req.text();
-    if (raw.length > 4000000)
-      return fail("Storage limit reached. Remove older entries first.");
+    const origin = req.headers.get("origin");
+    if (
+      origin &&
+      process.env.RENDER_EXTERNAL_URL &&
+      new URL(origin).origin !== new URL(process.env.RENDER_EXTERNAL_URL).origin
+    )
+      return fail("Invalid request", 403);
+    const raw = await readBody(req);
+    if (raw === null) return fail("Workspace is too large.", 413);
     const { action, email, password, token, data, account } = JSON.parse(raw);
+    if (
+      !["save", "register", "login", "load", "oauth", "logout"].includes(action)
+    )
+      return fail("Unknown action.");
     const jar = await cookies(),
       now = Date.now();
     let secret = jar.get("prepai")?.value || uid(),
@@ -215,7 +243,14 @@ export async function POST(req: Request) {
       if (session.user)
         await write("user:" + session.user, workspace.parse(data));
       else {
-        const next = scan.parse(data.scans[0]);
+        const next = scan.parse(data?.scans?.[0]);
+        if (!session.scan && process.env.RENDER) {
+          const { total } = local()
+            .prepare("SELECT COUNT(*) AS total FROM records WHERE expiry > ?")
+            .get(now) as { total: number };
+          if (total >= 1000)
+            return fail("Guest capacity reached. Sign in or try later.", 429);
+        }
         if (
           session.scan &&
           (session.scan.id !== next.id ||
@@ -242,11 +277,10 @@ export async function POST(req: Request) {
       : { ...empty(), scans: session.scan ? [session.scan] : [] };
     return Response.json({ email: session.email || "", data: result, expiry });
   } catch (e) {
-    return fail(
-      e instanceof z.ZodError
-        ? "Invalid data. Check the length and URL fields."
-        : "Unable to save the workspace. Please retry.",
-      500,
-    );
+    if (e instanceof SyntaxError || e instanceof z.ZodError)
+      return fail(
+        "Invalid workspace request. Check the text length and file details.",
+      );
+    return fail("Unable to save the workspace. Please retry.", 500);
   }
 }
