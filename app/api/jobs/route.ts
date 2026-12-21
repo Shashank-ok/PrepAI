@@ -1,4 +1,7 @@
-export async function GET() {
+// Share one refresh across searches, storing only filtered India listings.
+let pending: Promise<any[]> | undefined;
+let expires = 0;
+async function refresh() {
   const sources = [
     "CommerceIQ",
     "Hevo",
@@ -18,8 +21,8 @@ export async function GET() {
           company.toLowerCase() +
           "/jobs?content=true";
       const response = await fetch(url, {
-        next: { revalidate: 3600 },
-        signal: AbortSignal.timeout(10000),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) throw Error();
       const body = await response.json();
@@ -55,8 +58,17 @@ export async function GET() {
         .filter((x: any) => /^https:\/\//.test(x.url));
     }),
   );
-  return Response.json(
-    results.flatMap((x) => (x.status === "fulfilled" ? x.value : [])),
-    { status: results.every((x) => x.status === "rejected") ? 503 : 200 },
-  );
+  expires =
+    Date.now() +
+    (results.some((x) => x.status === "rejected") ? 300000 : 1800000);
+  return results.flatMap((x) => (x.status === "fulfilled" ? x.value : []));
+}
+export async function GET() {
+  if (!pending || Date.now() >= expires) {
+    expires = Date.now() + 30000;
+    pending = refresh();
+  }
+  const jobs = await pending;
+  if (!jobs.length) expires = Date.now() + 30000;
+  return Response.json(jobs, { status: jobs.length ? 200 : 503 });
 }

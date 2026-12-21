@@ -215,9 +215,12 @@ export function tailor(r: string, j: string, highlights: string[] = []) {
     }
     return lines.join("\n");
   });
+  const current = text.findIndex((block) =>
+    /^Target role(?:\: |\n)[^\n]+(?:\nRelevant skills: [^\n]+)?$/i.test(block),
+  );
   text.splice(
-    1,
-    0,
+    current < 0 ? 1 : current,
+    current < 0 ? 0 : 1,
     "Target role: " +
       role(j) +
       (matched.length

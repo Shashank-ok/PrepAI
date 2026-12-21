@@ -1,5 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+test("tailoring replaces the generated target section on repeat edits", () => {
+  const original =
+    "Name\nname@example.invalid\n\nTarget role\nDeveloper\n\nSkills\nJava";
+  const updated = tailor(tailor(original, sampleJD), sampleJD);
+  assert.equal(updated.match(/Target role/g).length, 1);
+  assert.ok(updated.startsWith("Name\nname@example.invalid\n\nTarget role"));
+});
 import {
   analyse,
   sampleJD,

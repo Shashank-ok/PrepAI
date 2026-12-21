@@ -1407,15 +1407,27 @@ export default function App() {
                   skills.replace(/\.$/, "") +
                   ".",
               );
-            let text = Array.from(f.entries())
-              .filter(([, v]) => String(v).trim())
-              .map(([k, v], i) => (i < 2 ? String(v) : k + "\n" + v))
-              .join("\n\n");
+            const header =
+              String(f.get("Full name")).trim() +
+              "\n" +
+              String(f.get("Contact details")).trim();
+            f.delete("Full name");
+            f.delete("Contact details");
+            let text = [
+              header,
+              ...Array.from(f.entries())
+                .filter(([, v]) => String(v).trim())
+                .map(([k, v]) => k + "\n" + v),
+            ].join("\n\n");
             if (description) {
               B(true);
               try {
                 const review = await semanticReview(text, description);
-                text = tailor(text, description, review.highlights);
+                text = tailor(
+                  text,
+                  target ? target + "\n" + description : description,
+                  review.highlights,
+                );
                 N(
                   "Draft tailored using your details. Review it before applying.",
                 );
