@@ -1164,6 +1164,18 @@ export default function App() {
                 </a>
               ))}
             </div>
+            <p>
+              If Indeed blocks the direct search,{" "}
+              <a
+                className="link"
+                target="_blank"
+                rel="noreferrer"
+                href={indexed("in.indeed.com/viewjob")}
+              >
+                search indexed Indeed listings
+              </a>
+              .
+            </p>
             <button className="link" onClick={() => track(term)}>
               Track an external listing
             </button>
@@ -1407,10 +1419,9 @@ export default function App() {
                   skills.replace(/\.$/, "") +
                   ".",
               );
+            const fullName = String(f.get("Full name")).trim();
             const header =
-              String(f.get("Full name")).trim() +
-              "\n" +
-              String(f.get("Contact details")).trim();
+              fullName + "\n" + String(f.get("Contact details")).trim();
             f.delete("Full name");
             f.delete("Contact details");
             let text = [
@@ -1439,7 +1450,7 @@ export default function App() {
             }
             V({
               ...blankVersion(),
-              name: String(f.get("Full name")) + " resume",
+              name: fullName + " resume",
               text,
             });
             O("");

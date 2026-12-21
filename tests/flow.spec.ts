@@ -39,6 +39,23 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await page.getByLabel("Company").fill("Test Corp");
   await click("Save job");
   await expect(page.locator(".board")).toContainText("Test Corp");
+  await page.locator(".board .card").first().click();
+  await page
+    .locator("form:has([type=datetime-local]) select")
+    .first()
+    .selectOption("Applied");
+  await click("Confirm application");
+  await expect(page.locator(".board section").nth(1)).toContainText(
+    "Test Corp",
+  );
+  await click("Resume Builder");
+  await click("Build from details");
+  await page.getByLabel("Full name").fill("Test Candidate");
+  await page.getByLabel("Contact details").fill("test@example.invalid");
+  await click("Create draft");
+  await expect(page.getByPlaceholder("Resume name")).toHaveValue(
+    "Test Candidate resume",
+  );
   await click("Resume Analyser");
   await page.locator("[type=file]").setInputFiles({
     name: "resume.docx",
