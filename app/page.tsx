@@ -1165,14 +1165,32 @@ export default function App() {
               ))}
             </div>
             <p>
-              If Indeed blocks the direct search,{" "}
+              If a direct search is blocked, try indexed listings on{" "}
+              <a
+                className="link"
+                target="_blank"
+                rel="noreferrer"
+                href={indexed("linkedin.com/jobs/view")}
+              >
+                LinkedIn
+              </a>
+              ,{" "}
+              <a
+                className="link"
+                target="_blank"
+                rel="noreferrer"
+                href={indexed("naukri.com/job-listings")}
+              >
+                Naukri
+              </a>{" "}
+              or{" "}
               <a
                 className="link"
                 target="_blank"
                 rel="noreferrer"
                 href={indexed("in.indeed.com/viewjob")}
               >
-                search indexed Indeed listings
+                Indeed
               </a>
               .
             </p>
