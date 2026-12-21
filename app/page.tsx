@@ -114,6 +114,17 @@ const blankVersion = (): Version => ({
   classic: false,
   date: "",
 });
+async function loginId(address: string) {
+  const input = new TextEncoder().encode(
+    "prepai:v1:" + address.trim().toLowerCase(),
+  );
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+  return (
+    Array.from(bytes.slice(0, 24), (b) => b.toString(16).padStart(2, "0")).join(
+      "",
+    ) + "@login.prepai.invalid"
+  );
+}
 async function api(action: string, body: object = {}) {
   const token = cloud
     ? (await cloud.auth.getSession()).data.session?.access_token
@@ -265,22 +276,26 @@ export default function App() {
     try {
       let token;
       if (cloud) {
-        const login = { email: address, password };
-        const result = register
-          ? await cloud.auth.signUp({
-              ...login,
-              options: { emailRedirectTo: location.origin },
-            })
-          : await cloud.auth.signInWithPassword(login);
+        const login = { email: await loginId(address), password };
+        if (register) {
+          const created = await fetch("/api/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(login),
+          });
+          if (!created.ok)
+            throw Error((await created.json()).error || "Registration failed.");
+        }
+        const result = await cloud.auth.signInWithPassword(login);
         if (result.error) throw result.error;
         token = result.data.session?.access_token;
         if (!token) {
           O("Sign in");
-          return N("Check your email to confirm your account, then sign in.");
+          return N("Sign in to continue.");
         }
       }
       const r = await api(register ? "register" : "login", {
-        email: address,
+        email: cloud ? undefined : address,
         password: cloud ? undefined : password,
         token,
       });
@@ -1336,7 +1351,7 @@ export default function App() {
     if (modal === "Account")
       return (
         <>
-          <p>{email}</p>
+          <p>{cloud ? "Signed in to your personal workspace" : email}</p>
           <button
             className="secondary"
             onClick={async () => {
@@ -1357,20 +1372,10 @@ export default function App() {
             ? "Your guest report will be saved to your account."
             : "Save your resumes, track applications and run more scans."}
         </p>
-        {cloud && process.env.NEXT_PUBLIC_GOOGLE_AUTH === "true" && (
-          <button
-            className="secondary"
-            type="button"
-            onClick={() =>
-              cloud.auth.signInWithOAuth({
-                provider: "google",
-                options: { redirectTo: location.origin },
-              })
-            }
-          >
-            Continue with Google
-          </button>
-        )}
+        <p>
+          Your email is only a login name. Save your password. PrepAI sends no
+          verification or password reset emails.
+        </p>
         <label>
           Email
           <input type="email" name="email" required autoComplete="email" />
@@ -1469,9 +1474,13 @@ export default function App() {
               O(email ? "Account" : "Sign in");
             }}
           >
-            <i>{email ? email[0].toUpperCase() : <UserRound />}</i>
+            <i>{email && !cloud ? email[0].toUpperCase() : <UserRound />}</i>
             <span>
-              {email ? email.split("@")[0] : "Guest user"}
+              {email
+                ? cloud
+                  ? "Signed in"
+                  : email.split("@")[0]
+                : "Guest user"}
               <small>{email ? "My account" : "Sign in to save progress"}</small>
             </span>
             <ChevronRight />

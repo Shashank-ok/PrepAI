@@ -154,7 +154,7 @@ export async function POST(req: Request) {
         data: { user },
         error: authError,
       } = await client.auth.getUser(token);
-      if (authError || !user?.email)
+      if (authError || !user?.email || user.app_metadata.prepai_login !== true)
         return fail("Sign in again to continue.", 401);
       if (action === "save" && account !== user.email)
         return fail("Account changed. Reload before continuing.", 401);
