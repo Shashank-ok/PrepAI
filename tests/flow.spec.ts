@@ -40,23 +40,19 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await click("Save job");
   await expect(page.locator(".board")).toContainText("Test Corp");
   await click("Resume Analyser");
-  await page
-    .locator("[type=file]")
-    .setInputFiles({
-      name: "resume.docx",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      buffer: await (await import("fs/promises")).readFile(path),
-    });
+  await page.locator("[type=file]").setInputFiles({
+    name: "resume.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: await (await import("fs/promises")).readFile(path),
+  });
   await expect(page.getByLabel("Resume text")).toHaveValue(/Aarav/);
 
-  await page
-    .locator("[type=file]")
-    .setInputFiles({
-      name: "resume.pdf",
-      mimeType: "application/pdf",
-      buffer: pdf,
-    });
+  await page.locator("[type=file]").setInputFiles({
+    name: "resume.pdf",
+    mimeType: "application/pdf",
+    buffer: pdf,
+  });
   await expect(page.getByText("resume.pdf")).toBeVisible({ timeout: 10000 });
   await expect(page.getByLabel("Resume text")).toHaveValue(/Aarav/);
 });

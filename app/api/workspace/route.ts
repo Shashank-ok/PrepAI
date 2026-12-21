@@ -10,13 +10,8 @@ const digest = (v: string) => createHash("sha256").update(v).digest("hex");
 const passwordHash = async (v: string, salt: string) =>
   ((await promisify(scrypt)(v, salt, 64)) as Buffer).toString("hex");
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-  key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const cloud =
-  url && key
-    ? createClient(url, key, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      })
-    : null;
+  key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const cloud = !!(url && key);
 let db: import("node:sqlite").DatabaseSync | undefined;
 function local() {
   if (!db) {
@@ -36,17 +31,6 @@ function local() {
   return db;
 }
 async function read(id: string) {
-  if (cloud) {
-    const { data, error } = await cloud
-      .from("prepai")
-      .select("value,expiry")
-      .eq("id", id)
-      .maybeSingle();
-    if (error) throw error;
-    return data && (!data.expiry || data.expiry > Date.now())
-      ? data.value
-      : null;
-  }
   const row = local()
     .prepare(
       "SELECT value FROM records WHERE id=? AND (expiry is null OR expiry>?)",
@@ -55,14 +39,6 @@ async function read(id: string) {
   return row ? JSON.parse(String(row.value)) : null;
 }
 async function write(id: string, value: unknown, expiry: number | null = null) {
-  if (cloud) {
-    const { error } =
-      value === null
-        ? await cloud.from("prepai").delete().eq("id", id)
-        : await cloud.from("prepai").upsert({ id, value, expiry });
-    if (error) throw error;
-    return;
-  }
   if (value === null) local().prepare("delete from records where id=?").run(id);
   else
     local()
@@ -120,6 +96,8 @@ export async function POST(req: Request) {
       return fail("Invalid request", 403);
     if ((process.env.RENDER || url || key) && !cloud)
       return fail("Connect Supabase before using this deployment.", 503);
+    if (Number(req.headers.get("content-length")) > 4000000)
+      return fail("Request too large", 413);
     const raw = await req.text();
     if (raw.length > 4000000)
       return fail("Storage limit reached. Remove older entries first.");
@@ -139,17 +117,54 @@ export async function POST(req: Request) {
       jar.delete("prepai");
       return Response.json({ data: empty() });
     }
+    if (cloud && token) {
+      const client = createClient(url!, key!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: "Bearer " + token } },
+      });
+      const {
+        data: { user },
+        error: authError,
+      } = await client.auth.getUser(token);
+      if (authError || !user?.email)
+        return fail("Sign in again to continue.", 401);
+      if (action === "save" && account !== user.email)
+        return fail("Account changed. Reload before continuing.", 401);
+      const { data: stored, error } = await client
+        .from("prepai_workspaces")
+        .select("content")
+        .eq("owner", user.id)
+        .maybeSingle();
+      if (error) throw error;
+      const result = workspace.parse(
+        action === "save" ? data : (stored?.content ?? empty()),
+      );
+      const guest = session.scan;
+      if (
+        guest &&
+        (await read(sid)) &&
+        !result.scans.some((s) => s.id === guest.id)
+      )
+        result.scans.unshift(guest);
+      if (guest || action === "save") {
+        const { error: saveError } = await client
+          .from("prepai_workspaces")
+          .upsert({ owner: user.id, content: result });
+        if (saveError) throw saveError;
+      }
+      if (guest) {
+        await write(sid, null);
+        jar.delete("prepai");
+      }
+      return Response.json({ email: user.email, data: result });
+    }
     if (["login", "register", "oauth"].includes(action)) {
       let user = "",
         address = String(email || "")
           .toLowerCase()
           .trim();
-      if (cloud) {
-        const auth = await cloud.auth.getUser(token || "");
-        if (!auth.data.user?.email) return fail("Sign in again to continue.");
-        user = auth.data.user.id;
-        address = auth.data.user.email;
-      } else {
+      if (cloud) return fail("Please sign in.", 401);
+      else {
         if (
           !z.email().safeParse(address).success ||
           typeof password !== "string" ||
@@ -214,7 +229,7 @@ export async function POST(req: Request) {
     let expiry = session.user
       ? now + 7 * 86400000
       : Math.min(now + 1800000, session.start + 7200000);
-    await write(sid, session, expiry);
+    if (session.scan || session.user) await write(sid, session, expiry);
     jar.set("prepai", secret, {
       httpOnly: true,
       sameSite: "lax",

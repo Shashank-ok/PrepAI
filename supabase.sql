@@ -1,6 +1,10 @@
-create table if not exists public.prepai (id text primary key, value jsonb not null, expiry bigint);
-alter table public.prepai enable row level security;
-revoke all on public.prepai from anon, authenticated;
-grant select, insert, update, delete on public.prepai to service_role;
-create extension if not exists pg_cron;
-select cron.schedule('prepai-cleanup','* * * * *', $$delete from public.prepai where expiry <= extract(epoch from now())*1000$$);
+create table if not exists public.prepai_workspaces (
+  owner uuid primary key references auth.users(id) on delete cascade,
+  content jsonb not null check (jsonb_typeof(content)='object' and octet_length(content::text)<=8000000)
+);
+alter table public.prepai_workspaces enable row level security;
+revoke all on public.prepai_workspaces from public, anon, authenticated;
+grant select,insert,update,delete on public.prepai_workspaces to authenticated;
+drop policy if exists prepai_owner on public.prepai_workspaces;
+create policy prepai_owner on public.prepai_workspaces for all to authenticated
+using ((select auth.uid())=owner) with check ((select auth.uid())=owner);

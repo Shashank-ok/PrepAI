@@ -115,10 +115,13 @@ const blankVersion = (): Version => ({
   date: "",
 });
 async function api(action: string, body: object = {}) {
+  const token = cloud
+    ? (await cloud.auth.getSession()).data.session?.access_token
+    : undefined;
   const r = await fetch("/api/workspace", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, ...body }),
+    body: JSON.stringify({ action, token, ...body }),
   });
   const value = await r.json();
   if (!r.ok) throw Error(value.error);
@@ -172,7 +175,6 @@ export default function App() {
           Q(r.data.scans[0]);
           P(7);
         }
-        if (token) await cloud?.auth.signOut({ scope: "local" });
       } catch (e) {
         error(e);
         R(true);
@@ -265,7 +267,10 @@ export default function App() {
       if (cloud) {
         const login = { email: address, password };
         const result = register
-          ? await cloud.auth.signUp(login)
+          ? await cloud.auth.signUp({
+              ...login,
+              options: { emailRedirectTo: location.origin },
+            })
           : await cloud.auth.signInWithPassword(login);
         if (result.error) throw result.error;
         token = result.data.session?.access_token;
@@ -276,7 +281,7 @@ export default function App() {
       }
       const r = await api(register ? "register" : "login", {
         email: address,
-        password,
+        password: cloud ? undefined : password,
         token,
       });
       sync(r);
@@ -1352,7 +1357,7 @@ export default function App() {
             ? "Your guest report will be saved to your account."
             : "Save your resumes, track applications and run more scans."}
         </p>
-        {cloud && (
+        {cloud && process.env.NEXT_PUBLIC_GOOGLE_AUTH === "true" && (
           <button
             className="secondary"
             type="button"

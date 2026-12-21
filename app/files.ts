@@ -46,25 +46,23 @@ export async function word(text: string, name: string, classic: boolean) {
   const doc = new Document({
     sections: [
       {
-        children: text
-          .split("\n")
-          .map(
-            (line, i) =>
-              new Paragraph({
-                children: [
-                  new TextRun({
-                    text: line,
-                    bold:
-                      i === 0 ||
-                      /^(skills|projects|education|summary|experience)$/i.test(
-                        line,
-                      ),
-                    font: classic ? "Georgia" : "Calibri",
-                    size: i ? 23 : 35,
-                  }),
-                ],
-              }),
-          ),
+        children: text.split("\n").map(
+          (line, i) =>
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: line,
+                  bold:
+                    i === 0 ||
+                    /^(skills|projects|education|summary|experience)$/i.test(
+                      line,
+                    ),
+                  font: classic ? "Georgia" : "Calibri",
+                  size: i ? 23 : 35,
+                }),
+              ],
+            }),
+        ),
       },
     ],
   });
