@@ -56,6 +56,37 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await expect(page.getByPlaceholder("Resume name")).toHaveValue(
     "Test Candidate resume",
   );
+  await page.route("**/api/jobs", (route) =>
+    route.fulfill({
+      json: Array.from({ length: 75 }, (_, i) => ({
+        title: "Developer",
+        company: "Demo " + i,
+        city: "Pune",
+        source: "Company careers",
+        description:
+          i === 74
+            ? "Java developer using Spring Boot and PostgreSQL for services"
+            : "Develop applications in Python, Django and Azure for clients",
+        url: "https://example.org/job/" + i,
+      })),
+    }),
+  );
+  await click("Find Jobs");
+  await click("Search");
+  await expect(page.locator(".form > div.row").first()).toContainText(
+    "Demo 74",
+  );
+  await page.getByText("Add listings from job alerts").click();
+  await page
+    .getByLabel("Job listings")
+    .fill(
+      "Developer\nExample Tech\nPune\nJava developer working with Spring Boot and PostgreSQL.\nhttps://www.naukri.com/job-listings-developer-123",
+    );
+  await click("Search");
+  await page.getByLabel("Filter by job source").selectOption("Naukri");
+  await expect(page.locator(".form > div.row").first()).toContainText(
+    "Example Tech",
+  );
   await click("Resume Analyser");
   await page.locator("[type=file]").setInputFiles({
     name: "resume.docx",

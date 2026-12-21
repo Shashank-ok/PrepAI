@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { alertListings, sources } from "./listings";
 import {
   LayoutDashboard,
   ScanLine,
@@ -160,7 +161,7 @@ export default function App() {
   const [draft, V] = useState<Version>(blankVersion),
     [job, K] = useState<Job | null>(null),
     [archive, W] = useState(false),
-    [query, Y] = useState("Software Engineer"),
+    [query, Y] = useState(""),
     [city, C] = useState(""),
     [compare, L] = useState(""),
     [fallback, Z] = useState(false),
@@ -222,7 +223,7 @@ export default function App() {
       O("");
       window.scrollTo(0, 0);
     };
-    if (i === 1 || i === 7) move();
+    if (i === 1 || i === 7 || (i === 4 && data.scans.length > 0)) move();
     else gate(move);
   }
   function open(s: Scan, demo = false) {
@@ -652,6 +653,23 @@ export default function App() {
               <Sparkles />
               Tailor resume
             </button>
+            {!sample && (
+              <button
+                className="secondary"
+                onClick={() => {
+                  searchId.current++;
+                  selectResume(s.id);
+                  Y("");
+                  C("");
+                  SetResults([]);
+                  SetStatus("");
+                  go(4);
+                }}
+              >
+                <Search />
+                Find matching jobs
+              </button>
+            )}
             <button
               className="secondary"
               onClick={() => track(s.title, s.jd, "", "", a.score ?? undefined)}
@@ -972,26 +990,62 @@ export default function App() {
     );
   }
   const [selected, selectResume] = useState("");
+  const [board, setBoard] = useState("");
+  const [limit, setLimit] = useState(25);
+  const [alerts, setAlerts] = useState("");
+  const [feedInfo, setFeedInfo] = useState("");
+  const currentResume =
+    selected === "none"
+      ? ""
+      : selected || data.versions[0]?.id || data.scans[0]?.id || "";
   const searchId = useRef(0);
   async function searchJobs() {
     const request = ++searchId.current;
-    SetStatus("Checking employer listings…");
+    SetStatus("Checking job listings…");
+    setLimit(25);
+    setBoard("");
     SetResults([]);
     try {
-      const res = await fetch("/api/jobs");
-      const listings = await res.json();
+      const added = alertListings(alerts);
+      const res = await fetch("/api/jobs").catch(() => null);
+      const listings = res?.ok ? await res.json() : [];
       if (request !== searchId.current) return;
-      if (!res.ok) throw Error();
+      if (!res?.ok && !added.length) throw Error();
+      setFeedInfo(
+        !res?.ok
+          ? "Live search is unavailable. Showing imported listings."
+          : res.headers.get("X-Board-Search") === "disabled"
+            ? "Automatic board searches are not connected. Add listings below to rank them alongside employer results."
+            : res.headers.get("X-Board-Search") === "empty"
+              ? "No indexed results returned today."
+              : "Indexed listings may expire. Check the original posting before applying.",
+      );
       const words = query.toLowerCase().split(/\s+/).filter(Boolean);
       const source =
-        data.versions.find((v) => v.id === selected)?.text ||
-        data.scans.find((s) => s.id === selected)?.resume;
+        data.versions.find((v) => v.id === currentResume)?.text ||
+        data.scans.find((s) => s.id === currentResume)?.resume;
       const place = (s: string) =>
         s.toLowerCase().replace("bangalore", "bengaluru").trim();
-      const found = listings
+      const unique = new Map<string, any>();
+      for (const item of [...listings, ...added]) {
+        const url = new URL(item.url);
+        for (const key of [...url.searchParams.keys()])
+          if (/^(utm_|trk$|refId$|trackingId$)/i.test(key))
+            url.searchParams.delete(key);
+        url.hash = "";
+        if (
+          !unique.has(url.href) ||
+          (!item.summary && unique.get(url.href).summary)
+        )
+          unique.set(url.href, item);
+      }
+      const matches = [...unique.values()]
         .filter(
           (x: any) =>
-            (place(city) === "india" || place(x.city).includes(place(city))) &&
+            (place(city) === "india" ||
+              place(
+                x.city + (x.summary ? " " + x.title + " " + x.description : ""),
+              ).includes(place(city))) &&
             words.every((w) =>
               pattern([w]).test(x.title + " " + x.description),
             ),
@@ -1000,35 +1054,45 @@ export default function App() {
           ...x,
           rank: words.filter((w) => pattern([w]).test(x.title)).length,
         }))
-        .sort((a: any, b: any) => b.rank - a.rank)
-        .slice(0, 60)
-        .map((x: any) => {
-          const jd = x.title + "\n" + x.description;
-          const a = source && x.description ? analyse(source, jd) : null;
-          return {
-            ...x,
-            jd,
-            score: a?.score ?? undefined,
-            hits: a?.skills
-              .filter((s) => s.cv)
-              .slice(0, 4)
-              .map((s) => s.name)
-              .join(", "),
-          };
-        })
-        .sort(
-          (a: any, b: any) =>
-            (b.score ?? -1) - (a.score ?? -1) || b.rank - a.rank,
-        )
-        .slice(0, 25);
+        .sort((a: any, b: any) => b.rank - a.rank);
+      const found = [];
+      for (const x of matches) {
+        if (found.length % 20 === 0) {
+          if (request !== searchId.current) return;
+          SetStatus(
+            "Matching " + found.length + " of " + matches.length + " listings…",
+          );
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        const jd = x.title + "\n" + x.description;
+        const a = source && x.description ? analyse(source, jd) : null;
+        found.push({
+          ...x,
+          jd,
+          score: a?.score ?? undefined,
+          hits: a?.skills
+            .filter((s) => s.cv)
+            .slice(0, 4)
+            .map((s) => s.name)
+            .join(", "),
+        });
+      }
+      if (request !== searchId.current) return;
+      found.sort(
+        (a: any, b: any) =>
+          (b.score ?? -1) - (a.score ?? -1) || b.rank - a.rank,
+      );
       SetResults(found);
       SetStatus(
         found.length
-          ? "Showing " +
-              found.length +
-              " employer matches · " +
-              [...new Set(found.map((x: any) => x.company))].join(", ")
-          : "No employer results. Try the platform searches above.",
+          ? found.length +
+              " jobs across " +
+              new Set(found.map((x) => x.source)).size +
+              " sources" +
+              (source
+                ? " · Ranked by resume match"
+                : " · Select or save a resume for match scores")
+          : "No matches. Try fewer keywords or leave the location blank.",
       );
     } catch {
       if (request === searchId.current)
@@ -1080,20 +1144,22 @@ export default function App() {
       <>
         <h2>Find Jobs</h2>
         <section className="card form">
+          <p>
+            Choose a resume and select Search. Leave both filters blank to rank
+            all available jobs. Scores use the available text, which may be
+            incomplete.
+          </p>
           <select
             aria-label="Choose resume for ranking"
-            value={selected}
+            value={currentResume || "none"}
             onChange={(e) => {
               searchId.current++;
               selectResume(e.target.value);
-              Y(
-                data.scans.find((s) => s.id === e.target.value)?.title || query,
-              );
               SetResults([]);
               SetStatus("");
             }}
           >
-            <option value="">Select a resume to rank jobs (optional)</option>
+            <option value="none">Browse without a resume</option>
             {data.scans.map((s) => (
               <option key={s.id} value={s.id}>
                 Scan · {s.title}
@@ -1113,7 +1179,6 @@ export default function App() {
             }}
           >
             <input
-              required
               placeholder="Job title or skill"
               value={query}
               onChange={(e) => {
@@ -1138,8 +1203,39 @@ export default function App() {
               Search
             </button>
           </form>
-          <details open>
-            <summary>Search on eight job sources</summary>
+          <p>{feedInfo}</p>
+          <details>
+            <summary>Add listings from job alerts</summary>
+            <p>
+              Paste your own listings from LinkedIn, Naukri, Indeed, Wellfound,
+              Instahyre, Internshala or Cutshort. Use one field per line and
+              separate jobs with a line containing --- . Imported text stays in
+              this tab until you scan or save a job.
+            </p>
+            <textarea
+              aria-label="Job listings"
+              maxLength={250000}
+              value={alerts}
+              placeholder={
+                "Job title\nCompany\nCity\nJob description and skills\nListing URL"
+              }
+              onChange={(e) => {
+                searchId.current++;
+                setAlerts(e.target.value);
+                SetResults([]);
+                SetStatus("");
+              }}
+            />
+            <button
+              className="secondary"
+              onClick={searchJobs}
+              disabled={!alertListings(alerts).length}
+            >
+              Rank with {alertListings(alerts).length} imported jobs
+            </button>
+          </details>
+          <details>
+            <summary>Search externally</summary>
             <p>
               Open a search for {term} in {city || "India"}. Indexed searches
               use Google and may include expired listings. Save a listing with
@@ -1199,42 +1295,80 @@ export default function App() {
             </button>
           </details>
           <p>{status}</p>
-          {results.map((x) => (
-            <div key={x.url} className="row">
-              <div>
-                <a href={x.url} target="_blank" rel="noreferrer">
-                  {x.title} ↗
-                </a>
-                <small>
-                  {x.company} · {x.city}
-                  {x.score != null ? " · " + x.score + "% match" : ""}
-                </small>
-                <small>{x.hits}</small>
+          {results.length > 0 && (
+            <select
+              aria-label="Filter by job source"
+              value={board}
+              onChange={(e) => {
+                setBoard(e.target.value);
+                setLimit(25);
+              }}
+            >
+              <option value="">All sources ({results.length})</option>
+              {sources.map((name) => (
+                <option key={name} value={name}>
+                  {name} ({results.filter((x) => x.source === name).length})
+                </option>
+              ))}
+            </select>
+          )}
+          {results
+            .filter((x) => !board || x.source === board)
+            .slice(0, limit)
+            .map((x) => (
+              <div key={x.url} className="row">
+                <div>
+                  <a href={x.url} target="_blank" rel="noreferrer">
+                    {x.title} ↗
+                  </a>
+                  <small>
+                    {x.source} · {x.company ? x.company + " · " : ""}
+                    {x.city}
+                    {x.summary ? " · Search excerpt" : ""}
+                    {x.score != null ? " · " + x.score + "% match" : ""}
+                  </small>
+                  <small>{x.hits}</small>
+                  <details>
+                    <summary>View details</summary>
+                    <p>{x.description}</p>
+                  </details>
+                </div>
+                <button
+                  className="link"
+                  onClick={() => {
+                    A(
+                      data.versions.find((v) => v.id === currentResume)?.text ||
+                        data.scans.find((s) => s.id === currentResume)
+                          ?.resume ||
+                        "",
+                    );
+                    T(!!currentResume);
+                    F("");
+                    J(x.jd);
+                    go(1);
+                  }}
+                >
+                  Scan
+                </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    track(x.title, x.jd, x.url, x.company, x.score)
+                  }
+                >
+                  Save job
+                </button>
               </div>
-              <button
-                className="link"
-                onClick={() => {
-                  A(
-                    data.versions.find((v) => v.id === selected)?.text ||
-                      data.scans.find((s) => s.id === selected)?.resume ||
-                      "",
-                  );
-                  T(!!selected);
-                  F("");
-                  J(x.jd);
-                  go(1);
-                }}
-              >
-                Scan
-              </button>
-              <button
-                className="link"
-                onClick={() => track(x.title, x.jd, x.url, x.company, x.score)}
-              >
-                Save job
-              </button>
-            </div>
-          ))}
+            ))}
+          {board && !results.some((x) => x.source === board) && (
+            <p>No {board} matches in this search.</p>
+          )}
+          {results.filter((x) => !board || x.source === board).length >
+            limit && (
+            <button className="secondary" onClick={() => setLimit(limit + 25)}>
+              Show more jobs
+            </button>
+          )}
           <button
             className="link"
             onClick={() =>
