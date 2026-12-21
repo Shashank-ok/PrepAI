@@ -1,0 +1,1610 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  LayoutDashboard,
+  ScanLine,
+  FilePenLine,
+  FolderOpen,
+  BriefcaseBusiness,
+  Columns3,
+  History,
+  Settings,
+  HelpCircle,
+  Menu,
+  Bell,
+  ChevronRight,
+  ArrowRight,
+  FileText,
+  UploadCloud,
+  ClipboardList,
+  ShieldCheck,
+  Sparkles,
+  PlayCircle,
+  X,
+  Check,
+  CircleAlert,
+  Search,
+  Plus,
+  Trash2,
+  Download,
+  Printer,
+  MapPin,
+  ExternalLink,
+  LogOut,
+  Archive,
+  PanelLeft,
+  ArrowUpRight,
+  Bookmark,
+  RotateCcw,
+  UserRound,
+  Clock3,
+  LockKeyhole,
+} from "lucide-react";
+import {
+  analyse,
+  career,
+  empty,
+  levels,
+  pattern,
+  role,
+  sampleJD,
+  sampleResume,
+  stages,
+  tailor,
+  type Data,
+  type Job,
+  type Scan,
+  type Version,
+} from "./engine";
+import { parseFile, word, localReview } from "./files";
+import { createClient } from "@supabase/supabase-js";
+const cloud =
+  process.env.NEXT_PUBLIC_SUPABASE_URL &&
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    ? createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      )
+    : null;
+const nav = [
+  "Dashboard",
+  "Resume Analyser",
+  "Resume Builder",
+  "My Resumes",
+  "Find Jobs",
+  "Job Tracker",
+  "Scan History",
+];
+const icons = [
+  LayoutDashboard,
+  ScanLine,
+  FilePenLine,
+  FolderOpen,
+  BriefcaseBusiness,
+  Columns3,
+  History,
+];
+const id = () => crypto.randomUUID(),
+  now = () => new Date().toISOString(),
+  stamp = (d: string) =>
+    new Date(d).toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+const blank = (): Job => ({
+  id: id(),
+  title: "",
+  company: "",
+  salary: "",
+  notes: "",
+  stage: "Saved",
+  url: "",
+  jd: "",
+  version: "",
+  date: now(),
+  due: "",
+  archived: false,
+});
+const blankVersion = (): Version => ({
+  id: "",
+  root: "",
+  name: "",
+  text: "",
+  classic: false,
+  date: "",
+});
+async function api(action: string, body: object = {}) {
+  const r = await fetch("/api/workspace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...body }),
+  });
+  const value = await r.json();
+  if (!r.ok) throw Error(value.error);
+  return value;
+}
+export default function App() {
+  const [page, P] = useState(1),
+    [mobile, M] = useState(false),
+    [small, S] = useState(false),
+    [modal, O] = useState(""),
+    [msg, N] = useState(""),
+    [data, D] = useState<Data>(empty),
+    [email, E] = useState(""),
+    [busy, B] = useState(false),
+    [ready, R] = useState(false);
+  const [resume, A] = useState(""),
+    [jd, J] = useState(""),
+    [filename, F] = useState(""),
+    [paste, T] = useState(false),
+    [drag, G] = useState(false),
+    [scan, Q] = useState<Scan | null>(null),
+    [tab, U] = useState(0),
+    [sample, H] = useState(false);
+  const [draft, V] = useState<Version>(blankVersion),
+    [job, K] = useState<Job | null>(null),
+    [archive, W] = useState(false),
+    [query, Y] = useState(""),
+    [city, C] = useState(""),
+    [compare, L] = useState(""),
+    [fallback, Z] = useState(false),
+    [results, SetResults] = useState<any[]>([]),
+    [status, SetStatus] = useState("");
+  const next = useRef<null | (() => void)>(null),
+    file = useRef<HTMLInputElement>(null),
+    expiry = useRef(0);
+  const error = (e: any) => N(e.message || "Something went wrong. Try again.");
+  function sync(r: any) {
+    E(r.email || "");
+    D(r.data);
+    expiry.current = r.expiry || 0;
+    R(true);
+  }
+  useEffect(() => {
+    async function init() {
+      try {
+        const token =
+          cloud && (await cloud.auth.getSession()).data.session?.access_token;
+        const r = await api(token ? "oauth" : "load", { token });
+        sync(r);
+        if (!r.email && r.data.scans[0]) {
+          Q(r.data.scans[0]);
+          P(7);
+        }
+        if (token) await cloud?.auth.signOut({ scope: "local" });
+      } catch (e) {
+        error(e);
+        R(true);
+      }
+    }
+    init();
+    const timer = setInterval(() => {
+      if (expiry.current && Date.now() >= expiry.current) location.reload();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (msg) {
+      const t = setTimeout(() => N(""), 5500);
+      return () => clearTimeout(t);
+    }
+  }, [msg]);
+  async function save(value: Data) {
+    const r = await api("save", { data: value, account: email });
+    sync(r);
+  }
+  function gate(fn: () => void) {
+    if (email) fn();
+    else {
+      next.current = fn;
+      O("Sign in");
+    }
+  }
+  function go(i: number) {
+    M(false);
+    const move = () => {
+      P(i);
+      O("");
+      window.scrollTo(0, 0);
+    };
+    if (i === 1 || i === 7) move();
+    else gate(move);
+  }
+  function open(s: Scan, demo = false) {
+    Q(s);
+    U(0);
+    H(demo);
+    go(7);
+  }
+  async function submit() {
+    if (!resume.trim() || !jd.trim())
+      return N("Add your resume and a job description first.");
+    if (!email && data.scans.length)
+      return gate(() => N("Signed in. Select Analyse match to continue."));
+    const s = {
+      id: id(),
+      resume,
+      jd,
+      title: role(jd),
+      date: now(),
+      level: career(resume),
+      name: filename || "Pasted resume",
+    };
+    B(true);
+    try {
+      await save({ ...data, scans: [s, ...data.scans] });
+      open(s);
+    } catch (e) {
+      error(e);
+    } finally {
+      B(false);
+    }
+  }
+  async function upload(f?: File) {
+    G(false);
+    if (!f) return;
+    B(true);
+    try {
+      A(await parseFile(f));
+      F(f.name);
+      T(true);
+    } catch {
+      N("Choose a readable PDF or DOCX under 5 MB, or paste your text.");
+    } finally {
+      B(false);
+    }
+  }
+  async function auth(form: FormData) {
+    let address = String(form.get("email")),
+      password = String(form.get("password")),
+      register = modal === "Create account";
+    B(true);
+    try {
+      let token;
+      if (cloud) {
+        const login = { email: address, password };
+        const result = register
+          ? await cloud.auth.signUp(login)
+          : await cloud.auth.signInWithPassword(login);
+        if (result.error) throw result.error;
+        token = result.data.session?.access_token;
+        if (!token) {
+          O("Sign in");
+          return N("Check your email to confirm your account, then sign in.");
+        }
+      }
+      const r = await api(register ? "register" : "login", {
+        email: address,
+        password,
+        token,
+      });
+      sync(r);
+      O("");
+      if (next.current) {
+        const fn = next.current;
+        next.current = null;
+        fn();
+      }
+      N("Welcome to PrepAI");
+    } catch (e) {
+      error(e);
+    } finally {
+      B(false);
+    }
+  }
+  function builder(v: Version = blankVersion()) {
+    gate(() => {
+      V(v);
+      L("");
+      P(2);
+      O("");
+      window.scrollTo(0, 0);
+    });
+  }
+  async function saveVersion() {
+    if (!draft.text.trim()) return N("Add your resume details first.");
+    let v = {
+      ...draft,
+      root: draft.root || id(),
+      id: id(),
+      date: now(),
+      name: draft.name || role(draft.text),
+    };
+    try {
+      await save({ ...data, versions: [v, ...data.versions] });
+      V(v);
+      N("New version saved");
+    } catch (e) {
+      error(e);
+    }
+  }
+  function track(
+    title = "",
+    desc = "",
+    url = "",
+    company = "",
+    score?: number,
+  ) {
+    gate(() => {
+      K({ ...blank(), title, jd: desc, url, company, score });
+      O("Track job");
+    });
+  }
+  async function saveJob(j: Job) {
+    try {
+      await save({
+        ...data,
+        jobs: [j, ...data.jobs.filter((x) => x.id !== j.id)],
+      });
+      O("");
+      P(5);
+      W(j.archived);
+      N("Tracker updated");
+    } catch (e) {
+      error(e);
+    }
+  }
+  const due = data.jobs
+    .filter((x) => x.due && !x.archived && x.stage !== "Rejected")
+    .sort((a, b) => a.due.localeCompare(b.due));
+  function reminder() {
+    return due.length ? (
+      due.map((j) => (
+        <button
+          className="row"
+          key={j.id}
+          onClick={() => {
+            K(j);
+            O("Track job");
+          }}
+        >
+          <Bell />
+          {j.title} · {j.company}
+          <small>{new Date(j.due).toLocaleString("en-IN")}</small>
+        </button>
+      ))
+    ) : (
+      <p>No reminders yet. Set a date in your job tracker to see it here.</p>
+    );
+  }
+  const preview = () =>
+    open(
+      {
+        id: "demo",
+        resume: sampleResume,
+        jd: sampleJD,
+        title: role(sampleJD),
+        level: 2,
+        date: now(),
+        name: "Sample resume",
+      },
+      true,
+    );
+  function analyser() {
+    return (
+      <>
+        <section className="hero">
+          <div>
+            <h1>Resume Analyser</h1>
+            <p>
+              See how well your resume matches a job description
+              <br className="wide" /> and get personalised tips to improve it.
+            </p>
+          </div>
+        </section>
+        <div className="sectionTitle">
+          <h2>New scan</h2>
+          <button className="link" onClick={preview}>
+            <PlayCircle />
+            View sample report
+          </button>
+        </div>
+        <div className="pair">
+          <section className="card inputCard">
+            <div className="fieldTitle">
+              <span className="iconBox">
+                <FileText />
+              </span>
+              <h3>Your resume</h3>
+            </div>
+            <div className="tabs">
+              {["Upload file", "Paste text"].map((l, i) => (
+                <button
+                  key={l}
+                  className={+paste === i ? "chosen" : ""}
+                  onClick={() => T(!!i)}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <input
+              ref={file}
+              hidden
+              type="file"
+              accept=".pdf,.docx"
+              onChange={(e) => {
+                upload(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            {paste ? (
+              <textarea
+                className="entry"
+                aria-label="Resume text"
+                value={resume}
+                placeholder="Paste your resume text here…"
+                onChange={(e) => {
+                  A(e.target.value);
+                  F("");
+                }}
+                maxLength={60000}
+              />
+            ) : (
+              <button
+                className={"drop " + (drag ? "drag" : "")}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  G(true);
+                }}
+                onDragLeave={() => G(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  upload(e.dataTransfer.files[0]);
+                }}
+                onClick={() => file.current?.click()}
+              >
+                <span className="upload">
+                  <UploadCloud />
+                </span>
+                <strong>
+                  {resume
+                    ? filename || "Resume text added"
+                    : "Drag & drop your resume here"}
+                </strong>
+                <span>
+                  or <b>browse files</b>
+                </span>
+                <small>PDF or DOCX · Max 5 MB</small>
+              </button>
+            )}
+            {paste && (
+              <div className="meta">
+                <small>{filename || resume.length + " characters"}</small>
+                <button
+                  onClick={() => {
+                    A("");
+                    F("");
+                  }}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </section>
+          <section className="card inputCard">
+            <div className="fieldTitle">
+              <span className="iconBox purple">
+                <ClipboardList />
+              </span>
+              <h3>Job description</h3>
+            </div>
+            <div className="jd">
+              <textarea
+                maxLength={30000}
+                aria-label="Job description"
+                placeholder="Paste the job description here, including responsibilities, requirements and skills…"
+                value={jd}
+                onChange={(e) => J(e.target.value)}
+              />
+              <div className="meta">
+                <small>{jd.length.toLocaleString()} characters</small>
+                {jd ? (
+                  <button onClick={() => J("")}>Clear</button>
+                ) : (
+                  <button onClick={() => J(sampleJD)}>Try sample JD</button>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+        <div className="action">
+          <button
+            className="primary analyse"
+            disabled={busy || !ready}
+            onClick={submit}
+          >
+            <Sparkles />
+            {busy ? "Processing…" : "Analyse match"}
+            <ArrowRight />
+          </button>
+          <small>
+            <ShieldCheck />
+            {email
+              ? "Your scans are private to your account."
+              : "One free scan without signing in. Guest data expires with your session."}
+          </small>
+        </div>
+      </>
+    );
+  }
+  function history(limit = 999) {
+    return data.scans.length ? (
+      data.scans.slice(0, limit).map((s) => (
+        <button className="row" key={s.id} onClick={() => open(s)}>
+          <FileText />
+          <span>
+            {s.title}
+            <small>
+              {stamp(s.date)} · {s.name}
+            </small>
+          </span>
+          <b>{analyse(s.resume, s.jd, s.level).score ?? "–"}%</b>
+          <ChevronRight />
+        </button>
+      ))
+    ) : (
+      <p>No scans yet. Start by comparing a resume with a job description.</p>
+    );
+  }
+  function report(s: Scan) {
+    let a = analyse(s.resume, s.jd, s.level);
+    async function update(v: Scan) {
+      if (!sample)
+        await save({
+          ...data,
+          scans: data.scans.map((x) => (x.id === s.id ? v : x)),
+        });
+      Q(v);
+    }
+    let names = a.skills.flatMap((x) => x.names);
+    return (
+      <>
+        <div className="sectionTitle">
+          <div>
+            <small>{sample ? "Sample report" : stamp(s.date)}</small>
+            <h2>{s.title}</h2>
+          </div>
+          <button
+            className="secondary"
+            onClick={() => {
+              A(s.resume);
+              J(s.jd);
+              F(s.name);
+              T(true);
+              go(1);
+            }}
+          >
+            Edit inputs
+          </button>
+        </div>
+        <div className="report">
+          <section className="card">
+            <h3>Match score</h3>
+            <div
+              className="ring"
+              style={{
+                background:
+                  "conic-gradient(var(--green) " +
+                  (a.score || 0) +
+                  "%,#e7efed 0)",
+              }}
+            >
+              <strong>{a.score === null ? "–" : a.score + "%"}</strong>
+            </div>
+            <p>
+              {a.score === null
+                ? "Add a detailed job description with recognisable technical skills."
+                : "PrepAI estimate · rule-based"}
+            </p>
+            <select
+              aria-label="Career stage"
+              value={s.level}
+              onChange={(e) =>
+                update({ ...s, level: +e.target.value }).catch(error)
+              }
+            >
+              {levels.map((x, i) => (
+                <option key={x} value={i}>
+                  {x}
+                </option>
+              ))}
+            </select>
+            {a.breakdown.map((x) => (
+              <div className="bar" key={x.label}>
+                {x.label} <b>{x.pct === null ? "N/A" : x.pct + "%"}</b>
+                <progress value={x.pct || 0} max="100" />
+                <small>{Math.round(x.weight)}% weight</small>
+              </div>
+            ))}
+            <button
+              className="primary"
+              onClick={() =>
+                builder({
+                  ...blankVersion(),
+                  name: s.title,
+                  text: tailor(s.resume, s.jd),
+                })
+              }
+            >
+              <Sparkles />
+              Tailor resume
+            </button>
+            <button
+              className="secondary"
+              onClick={() => track(s.title, s.jd, "", "", a.score ?? undefined)}
+            >
+              <Bookmark />
+              Track job
+            </button>
+          </section>
+          <section className="card">
+            <div className="tabs">
+              {["Report", "Job description", "Resume"].map((t, i) => (
+                <button
+                  key={i}
+                  className={tab === i ? "chosen" : ""}
+                  onClick={() => U(i)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            {tab ? (
+              <div className="paper">
+                {(tab === 1 ? s.jd : s.resume)
+                  .split(
+                    names.length
+                      ? new RegExp("(" + pattern(names).source + ")", "gi")
+                      : /($^)/,
+                  )
+                  .map((t, i) =>
+                    i % 2 ? (
+                      <mark
+                        key={i}
+                        className={
+                          a.skills.find((x) => pattern(x.names).test(t))?.cv
+                            ? "yes"
+                            : ""
+                        }
+                      >
+                        {t}
+                      </mark>
+                    ) : (
+                      t
+                    ),
+                  )}
+              </div>
+            ) : (
+              <>
+                <h3>Recommended improvements</h3>
+                {a.tips.slice(0, 4).map((t) => (
+                  <p className="tip" key={t}>
+                    <CircleAlert />
+                    {t}
+                  </p>
+                ))}
+                <h3>Local AI review</h3>
+                {s.ai ? (
+                  <p className="paper">{s.ai}</p>
+                ) : (
+                  <>
+                    <p>
+                      Use your browser’s built-in model, if installed. Your
+                      score stays rule-based.
+                    </p>
+                    {typeof window !== "undefined" &&
+                      ["localhost", "127.0.0.1"].includes(
+                        location.hostname,
+                      ) && (
+                        <label className="inline">
+                          <input
+                            type="checkbox"
+                            checked={fallback}
+                            onChange={(e) => Z(e.target.checked)}
+                          />
+                          Allow fallback to local Ollama with resume and job
+                          text
+                        </label>
+                      )}
+                    <button
+                      disabled={busy}
+                      className="secondary"
+                      onClick={async () => {
+                        B(true);
+                        try {
+                          await update({
+                            ...s,
+                            ai: await localReview(s.resume, s.jd, fallback),
+                          });
+                        } catch (e) {
+                          error(e);
+                        } finally {
+                          B(false);
+                        }
+                      }}
+                    >
+                      <Sparkles />
+                      {busy ? "Reviewing…" : "Run local review"}
+                    </button>
+                  </>
+                )}
+                <h3>Skills comparison</h3>
+                <div className="skills">
+                  <b>Skill</b>
+                  <b>Resume</b>
+                  <b>JD</b>
+                </div>
+                {a.skills.map((x) => (
+                  <div className="skills" key={x.name}>
+                    <span>
+                      {x.name}
+                      <small>
+                        {x.soft ? "Soft skill" : "Technical skill"}
+                        {x.evidence ? " · " + x.evidence.slice(0, 90) : ""}
+                      </small>
+                    </span>
+                    <b className={x.cv ? "green" : "red"}>
+                      {x.cv || "Missing"}
+                    </b>
+                    <span>{x.jd}</span>
+                  </div>
+                ))}
+                <h3>Resume checks</h3>
+                {a.checks.map(([t, ok]) => (
+                  <p className="tip" key={t}>
+                    {ok ? <Check className="green" /> : <CircleAlert />}
+                    {t} · {ok ? "Detected" : "Check manually"}
+                  </p>
+                ))}
+                <p>
+                  Text checks only. Visual layout and font size haven’t been
+                  assessed.
+                </p>
+              </>
+            )}
+          </section>
+        </div>
+      </>
+    );
+  }
+
+  function editor() {
+    const patch = (x: Partial<Version>) => V({ ...draft, ...x });
+    const previous = data.versions.find((v) => v.id === compare);
+    return (
+      <>
+        <div className="sectionTitle">
+          <h2>Resume Builder</h2>
+          <button className="link" onClick={() => O("Build from details")}>
+            <Plus />
+            Build from details
+          </button>
+        </div>
+        <div className="pair">
+          <section className="card form">
+            <input
+              placeholder="Resume name"
+              value={draft.name}
+              onChange={(e) => patch({ name: e.target.value })}
+            />
+            <select
+              value={draft.classic ? "Classic" : "Modern"}
+              onChange={(e) => patch({ classic: e.target.value === "Classic" })}
+            >
+              <option>Modern</option>
+              <option>Classic</option>
+            </select>
+            <textarea
+              className="edit"
+              value={draft.text}
+              placeholder="Type or paste your resume, or choose Build from details…"
+              onChange={(e) => patch({ text: e.target.value })}
+            />
+            <div className="tools">
+              <button className="primary" onClick={saveVersion}>
+                Save version
+              </button>
+              <button
+                className="secondary"
+                onClick={() => file.current?.click()}
+              >
+                Import
+              </button>
+              <input
+                hidden
+                ref={file}
+                type="file"
+                accept=".pdf,.docx"
+                onChange={async (e) => {
+                  let f = e.target.files?.[0];
+                  if (f)
+                    try {
+                      patch({ text: await parseFile(f), name: f.name });
+                    } catch {
+                      N("Could not read this document.");
+                    }
+                }}
+              />
+            </div>
+          </section>
+          <section className="card form">
+            <select
+              aria-label="Compare version"
+              value={compare}
+              onChange={(e) => L(e.target.value)}
+            >
+              <option value="">Live preview</option>
+              {data.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  Compare · {v.name} · {new Date(v.date).toLocaleString()}
+                </option>
+              ))}
+            </select>
+            <div
+              className={
+                "paper preview " +
+                ((previous || draft).classic ? "classic" : "")
+              }
+            >
+              {(previous || draft).text ||
+                "Your resume preview will appear here."}
+            </div>
+            {previous ? (
+              <button
+                className="secondary"
+                onClick={() => {
+                  V(previous);
+                  L("");
+                  N("Restored to editor. Save as a new version to keep it.");
+                }}
+              >
+                <RotateCcw />
+                Restore to editor
+              </button>
+            ) : (
+              <div className="tools">
+                <button
+                  className="secondary"
+                  disabled={!draft.text.trim()}
+                  onClick={() =>
+                    word(
+                      draft.text,
+                      draft.name || "Resume",
+                      draft.classic,
+                    ).catch(error)
+                  }
+                >
+                  <Download />
+                  DOCX
+                </button>
+                <button
+                  className="secondary"
+                  disabled={!draft.text.trim()}
+                  onClick={() => window.print()}
+                >
+                  <Printer />
+                  Print / Save PDF
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      </>
+    );
+  }
+  const [selected, selectResume] = useState("");
+  async function searchJobs() {
+    SetStatus("Checking employer listings…");
+    SetResults([]);
+    try {
+      const res = await fetch("/api/jobs");
+      const listings = await res.json();
+      if (!res.ok) throw Error();
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const source =
+        data.versions.find((v) => v.id === selected)?.text ||
+        data.scans.find((s) => s.id === selected)?.resume;
+      const place = (s: string) =>
+        s.toLowerCase().replace("bangalore", "bengaluru").trim();
+      const found = listings
+        .filter(
+          (x: any) =>
+            place(x.city).includes(place(city)) &&
+            words.some((w) => pattern([w]).test(x.title + " " + x.description)),
+        )
+        .map((x: any) => {
+          const jd = x.title + "\n" + x.description;
+          const a = source && x.description ? analyse(source, jd) : null;
+          return {
+            ...x,
+            jd,
+            score: a?.score ?? undefined,
+            hits: a?.skills
+              .filter((s) => s.cv)
+              .slice(0, 4)
+              .map((s) => s.name)
+              .join(", "),
+            rank: words.filter((w) => pattern([w]).test(x.title)).length,
+          };
+        })
+        .sort(
+          (a: any, b: any) =>
+            (b.score ?? -1) - (a.score ?? -1) || b.rank - a.rank,
+        )
+        .slice(0, 25);
+      SetResults(found);
+      SetStatus(
+        found.length
+          ? found.length + " openings from employer boards"
+          : "No employer results. Try the platform searches below.",
+      );
+    } catch {
+      SetStatus(
+        "Employer feeds are unavailable. Use the direct searches below.",
+      );
+    }
+  }
+  function jobs() {
+    const q = encodeURIComponent(query),
+      l = encodeURIComponent(city || "India"),
+      slug = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+    const place = slug(city || "india").replace("bengaluru", "bangalore"),
+      jobSlug = slug(query);
+    const platforms: Record<string, string> = {
+      LinkedIn:
+        "https://www.linkedin.com/jobs/search/?keywords=" +
+        q +
+        "&location=" +
+        l,
+      Naukri: "https://www.naukri.com/" + jobSlug + "-jobs-in-" + place,
+      Indeed: "https://in.indeed.com/jobs?q=" + q + "&l=" + l,
+      Wellfound: "https://wellfound.com/role/l/" + jobSlug + "/" + place,
+      Instahyre: "https://www.instahyre.com/search-jobs/",
+      Internshala:
+        "https://internshala.com/jobs/" + jobSlug + "-jobs-in-" + place + "/",
+      Cutshort: "https://cutshort.io/jobs/" + jobSlug + "-jobs-in-" + place,
+      "Company careers":
+        "https://www.google.com/search?q=" +
+        encodeURIComponent(
+          "(site:jobs.lever.co OR site:job-boards.greenhouse.io OR site:jobs.ashbyhq.com) " +
+            query +
+            " " +
+            (city || "India"),
+        ),
+    };
+    return (
+      <>
+        <h2>Find Jobs</h2>
+        <section className="card form">
+          <select
+            aria-label="Choose resume for ranking"
+            value={selected}
+            onChange={(e) => {
+              selectResume(e.target.value);
+              Y(
+                data.scans.find((s) => s.id === e.target.value)?.title || query,
+              );
+              SetResults([]);
+              SetStatus("");
+            }}
+          >
+            <option value="">Select a resume to rank jobs (optional)</option>
+            {data.scans.map((s) => (
+              <option key={s.id} value={s.id}>
+                Scan · {s.title}
+              </option>
+            ))}
+            {data.versions.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} · {stamp(v.date)}
+              </option>
+            ))}
+          </select>
+          <form
+            className="tools"
+            onSubmit={(e) => {
+              e.preventDefault();
+              searchJobs();
+            }}
+          >
+            <input
+              required
+              placeholder="Job title or skill"
+              value={query}
+              onChange={(e) => Y(e.target.value)}
+            />
+            <input
+              placeholder="City or remote"
+              value={city}
+              onChange={(e) => C(e.target.value)}
+            />
+            <button className="primary">
+              <Search />
+              Search
+            </button>
+          </form>
+          <p>{status}</p>
+          {results.map((x) => (
+            <div key={x.url} className="row">
+              <div>
+                <a href={x.url} target="_blank" rel="noreferrer">
+                  {x.title} ↗
+                </a>
+                <small>
+                  {x.company} · {x.city}
+                  {x.score != null ? " · " + x.score + "% match" : ""}
+                </small>
+                <small>{x.hits}</small>
+              </div>
+              <button
+                className="link"
+                onClick={() => {
+                  A(
+                    data.versions.find((v) => v.id === selected)?.text ||
+                      data.scans.find((s) => s.id === selected)?.resume ||
+                      "",
+                  );
+                  T(!!selected);
+                  F("");
+                  J(x.jd);
+                  go(1);
+                }}
+              >
+                Scan
+              </button>
+              <button
+                className="link"
+                onClick={() => track(x.title, x.jd, x.url, x.company, x.score)}
+              >
+                Save job
+              </button>
+            </div>
+          ))}
+          <h3>Search on job platforms</h3>
+          <p>
+            Opens external sites. Some require sign-in or manual filters. Copy
+            your search if the site drops a filter.
+          </p>
+          <button
+            className="link"
+            onClick={() =>
+              navigator.clipboard
+                .writeText(query + " " + (city || "India"))
+                .then(() => N("Search copied"))
+                .catch(error)
+            }
+          >
+            Copy search
+          </button>
+          <div className="pair">
+            {Object.entries(platforms).map(([name, url]) => (
+              <a
+                className="row"
+                href={url}
+                key={name}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {name}
+                <ArrowUpRight />
+              </a>
+            ))}
+          </div>
+        </section>
+      </>
+    );
+  }
+  function tracker() {
+    return (
+      <>
+        <div className="sectionTitle">
+          <h2>Job Tracker</h2>
+          <div className="tools">
+            <button className="secondary" onClick={() => W(!archive)}>
+              <Archive />
+              {archive ? "Back" : "Archived"}
+            </button>
+            <button className="primary" onClick={() => track()}>
+              <Plus />
+              Add job
+            </button>
+          </div>
+        </div>
+        <div className="board">
+          {stages.map((t) => {
+            let list = data.jobs.filter(
+              (j) => j.stage === t && j.archived === archive,
+            );
+            return (
+              <section
+                key={t}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  let j = data.jobs.find(
+                    (x) => x.id === e.dataTransfer.getData("text/plain"),
+                  );
+                  if (j) {
+                    K({ ...j, stage: t });
+                    O("Track job");
+                  }
+                }}
+              >
+                <h3>
+                  {t} · {list.length}
+                </h3>
+                {list.map((j) => (
+                  <button
+                    className="card"
+                    draggable
+                    onDragStart={(e) =>
+                      e.dataTransfer.setData("text/plain", j.id)
+                    }
+                    key={j.id}
+                    onClick={() => {
+                      K(j);
+                      O("Track job");
+                    }}
+                  >
+                    {j.title}
+                    <small>
+                      {j.company} {j.score != null && "· " + j.score + "%"}
+                    </small>
+                    {j.due && (
+                      <small>{new Date(j.due).toLocaleString("en-IN")}</small>
+                    )}
+                  </button>
+                ))}
+              </section>
+            );
+          })}
+        </div>
+      </>
+    );
+  }
+  function dialog() {
+    if (modal === "Track job" && job) {
+      const patch = (x: Partial<Job>) => K({ ...job, ...x });
+      return (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveJob(job);
+          }}
+        >
+          {(["title", "company", "url", "salary"] as const).map((key, i) => (
+            <label key={key}>
+              {["Job title", "Company", "Job URL", "Salary (INR)"][i]}
+              <input
+                required={i < 2}
+                type={i === 2 ? "url" : "text"}
+                value={job[key]}
+                onChange={(e) => patch({ [key]: e.target.value })}
+              />
+            </label>
+          ))}
+          {job.url.match(/^https?:\/\//i) && (
+            <a href={job.url} className="link" target="_blank" rel="noreferrer">
+              Open application <ExternalLink />
+            </a>
+          )}
+          <label>
+            Status
+            <select
+              value={job.stage}
+              onChange={(e) => patch({ stage: e.target.value })}
+            >
+              {stages.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Submitted resume
+            <select
+              value={job.version}
+              onChange={(e) => patch({ version: e.target.value })}
+            >
+              <option value="">Select a version</option>
+              {data.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name} · {new Date(v.date).toLocaleString()}
+                </option>
+              ))}
+            </select>
+          </label>
+          {job.version && (
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                builder(data.versions.find((v) => v.id === job.version))
+              }
+            >
+              Open submitted version
+            </button>
+          )}
+          <label>
+            Reminder (local time)
+            <input
+              type="datetime-local"
+              value={job.due}
+              onChange={(e) => patch({ due: e.target.value })}
+            />
+          </label>
+          <label>
+            Job description
+            <textarea
+              value={job.jd}
+              onChange={(e) => patch({ jd: e.target.value })}
+            />
+          </label>
+          <label>
+            Notes
+            <textarea
+              value={job.notes}
+              onChange={(e) => patch({ notes: e.target.value })}
+            />
+          </label>
+          <div className="tools">
+            <button className="primary">
+              {job.stage === "Applied" ? "Confirm application" : "Save job"}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => patch({ archived: !job.archived })}
+            >
+              {job.archived ? "Restore" : "Archive"}
+            </button>
+          </div>
+        </form>
+      );
+    }
+    if (modal === "Build from details")
+      return (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            let f = new FormData(e.currentTarget);
+            let text = Array.from(f.entries())
+              .filter(([, v]) => String(v).trim())
+              .map(([k, v], i) => (i < 2 ? String(v) : k + "\n" + v))
+              .join("\n\n");
+            V({
+              ...blankVersion(),
+              name: String(f.get("Full name")) + " resume",
+              text,
+            });
+            O("");
+          }}
+        >
+          {[
+            "Full name",
+            "Contact details",
+            "Target role",
+            "Summary",
+            "Skills",
+            "Experience",
+            "Projects",
+            "Education",
+            "Certifications",
+          ].map((k, i) => (
+            <label key={k}>
+              {k}
+              <textarea required={i < 2} name={k} />
+            </label>
+          ))}
+          <button className="primary">Create draft</button>
+        </form>
+      );
+    if (modal === "Notifications") return reminder();
+    if (modal === "Help")
+      return (
+        <>
+          <p>
+            Upload a text-based PDF or DOCX, or paste your resume. Add the full
+            job description and select Analyse match. You can adjust the career
+            stage in your report.
+          </p>
+          <p>
+            Guests get one scan per session. It is saved to your account when
+            you sign in and otherwise expires after 30 minutes of inactivity or
+            two hours total.
+          </p>
+          <p>
+            Scores are estimates based on recognised terms. Check all
+            suggestions before applying.
+          </p>
+          <button className="link" onClick={preview}>
+            View sample report
+          </button>
+        </>
+      );
+    if (modal === "Account")
+      return (
+        <>
+          <p>{email}</p>
+          <button
+            className="secondary"
+            onClick={async () => {
+              await cloud?.auth.signOut();
+              await api("logout");
+              location.reload();
+            }}
+          >
+            <LogOut />
+            Sign out
+          </button>
+        </>
+      );
+    return (
+      <form className="form" action={auth}>
+        <p>
+          {data.scans.length
+            ? "Your guest report will be saved to your account."
+            : "Save your resumes, track applications and run more scans."}
+        </p>
+        {cloud && (
+          <button
+            className="secondary"
+            type="button"
+            onClick={() =>
+              cloud.auth.signInWithOAuth({
+                provider: "google",
+                options: { redirectTo: location.origin },
+              })
+            }
+          >
+            Continue with Google
+          </button>
+        )}
+        <label>
+          Email
+          <input type="email" name="email" required autoComplete="email" />
+        </label>
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            minLength={8}
+            autoComplete={
+              modal === "Sign in" ? "current-password" : "new-password"
+            }
+            required
+            placeholder="At least 8 characters"
+          />
+        </label>
+        <button className="primary" disabled={busy}>
+          {modal}
+        </button>
+        <button
+          className="link"
+          type="button"
+          onClick={() => O(modal === "Sign in" ? "Create account" : "Sign in")}
+        >
+          {modal === "Sign in"
+            ? "New to PrepAI? Create account"
+            : "Already registered? Sign in"}
+        </button>
+      </form>
+    );
+  }
+  return (
+    <div
+      className={"shell " + (mobile ? "show " : "") + (small ? "small" : "")}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          O("");
+          M(false);
+        }
+      }}
+    >
+      {mobile && (
+        <button
+          aria-label="Close navigation"
+          className="veil"
+          onClick={() => M(false)}
+        />
+      )}
+      <aside>
+        <button className="brand" onClick={() => go(1)}>
+          <span className="logo">
+            <svg viewBox="0 0 40 40" fill="none">
+              <path d="M6 17L34 6 24 34 18 23 30 10 14 21Z" fill="white" />
+            </svg>
+          </span>
+          <span>
+            Prep<b>AI</b>
+          </span>
+        </button>
+        <nav>
+          {nav.map((n, i) => {
+            let Icon = icons[i];
+            return (
+              <div key={i}>
+                {(i === 0 || i === 1 || i === 4) && (
+                  <small>
+                    {i === 0
+                      ? "Workspace"
+                      : i === 1
+                        ? "Resume tools"
+                        : "Job search"}
+                  </small>
+                )}
+                <button
+                  title={n}
+                  className={(page === 7 ? 1 : page) === i ? "active" : ""}
+                  onClick={() => go(i)}
+                >
+                  <Icon />
+                  <span>{n}</span>
+                </button>
+              </div>
+            );
+          })}
+        </nav>
+        <div className="bottom">
+          <button title="Help" onClick={() => O("Help")}>
+            <HelpCircle />
+            <span>Help & support</span>
+          </button>
+          <button
+            className="profile"
+            onClick={() => {
+              next.current = null;
+              O(email ? "Account" : "Sign in");
+            }}
+          >
+            <i>{email ? email[0].toUpperCase() : <UserRound />}</i>
+            <span>
+              {email ? email.split("@")[0] : "Guest user"}
+              <small>{email ? "My account" : "Sign in to save progress"}</small>
+            </span>
+            <ChevronRight />
+          </button>
+        </div>
+      </aside>
+      <div className="workspace">
+        <header>
+          <button
+            aria-label="Toggle sidebar"
+            onClick={() => (innerWidth < 850 ? M(true) : S(!small))}
+          >
+            <PanelLeft />
+          </button>
+          <span className="crumb">
+            Workspace <ChevronRight />
+          </span>
+          <strong>{nav[page] || "Match Report"}</strong>
+          <div className="spacer" />
+          <button
+            className="bell"
+            aria-label="Notifications"
+            onClick={() => O("Notifications")}
+          >
+            <Bell />
+            {due.length > 0 && <i />}
+          </button>
+          <button
+            className="signin"
+            onClick={() => {
+              next.current = null;
+              O(email ? "Account" : "Sign in");
+            }}
+          >
+            {email ? "Account" : "Sign in"}
+            <ArrowRight />
+          </button>
+        </header>
+        <main>
+          {page === 1 ? (
+            analyser()
+          ) : page === 7 && scan ? (
+            report(scan)
+          ) : page === 2 ? (
+            editor()
+          ) : page === 4 ? (
+            jobs()
+          ) : page === 5 ? (
+            tracker()
+          ) : page === 3 ? (
+            <>
+              <div className="sectionTitle">
+                <h2>My Resumes</h2>
+                <button className="primary" onClick={() => builder()}>
+                  <Plus />
+                  New resume
+                </button>
+              </div>
+              <section className="card">
+                {!data.versions.length && (
+                  <p>Save a version in the builder to start your library.</p>
+                )}
+                {data.versions.map((v) => (
+                  <button className="row" key={v.id} onClick={() => builder(v)}>
+                    <FileText />
+                    {v.name}
+                    <small>{new Date(v.date).toLocaleString()}</small>
+                    <ChevronRight />
+                  </button>
+                ))}
+              </section>
+            </>
+          ) : page === 6 ? (
+            <>
+              <h2>Scan History</h2>
+              <section className="card">{history()}</section>
+            </>
+          ) : (
+            <>
+              <div className="sectionTitle">
+                <h2>Dashboard</h2>
+                <button className="primary" onClick={() => go(1)}>
+                  <Plus />
+                  New scan
+                </button>
+              </div>
+              <div className="pair">
+                <section className="card">
+                  <h3>Recent scans</h3>
+                  {history(4)}
+                </section>
+                <section className="card">
+                  <h3>Reminders</h3>
+                  {reminder()}
+                </section>
+              </div>
+              <section className="card">
+                <h3>Applications</h3>
+                {stages.map((t) => (
+                  <button key={t} className="row" onClick={() => go(5)}>
+                    {t}
+                    <b>
+                      {
+                        data.jobs.filter((j) => j.stage === t && !j.archived)
+                          .length
+                      }
+                    </b>
+                  </button>
+                ))}
+              </section>
+            </>
+          )}
+        </main>
+      </div>
+      {modal && (
+        <div
+          className="overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) O("");
+          }}
+        >
+          <section role="dialog" aria-modal="true" className="card modal">
+            <div className="sectionTitle">
+              <h2>{modal}</h2>
+              <button aria-label="Close" onClick={() => O("")}>
+                <X />
+              </button>
+            </div>
+            {dialog()}
+          </section>
+        </div>
+      )}
+      {msg && (
+        <button className="toast" role="status" onClick={() => N("")}>
+          {msg}
+          <X />
+        </button>
+      )}
+    </div>
+  );
+}
