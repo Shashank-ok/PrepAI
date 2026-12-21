@@ -1,6 +1,31 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyse, sampleJD, sampleResume, tailor } from "../app/engine.ts";
+import {
+  analyse,
+  sampleJD,
+  sampleResume,
+  tailor,
+  excerpts,
+} from "../app/engine.ts";
+test("tailoring keeps each achievement under its original role", () => {
+  const output = tailor(
+    "Candidate\n\nRole A\n- Managed team\n- Built tools\nRole B\n- Built APIs\n- Used Spring Boot",
+    sampleJD,
+    ["Used Spring Boot"],
+  );
+  assert.ok(
+    output.includes(
+      "Role A\n- Managed team\n- Built tools\nRole B\n- Used Spring Boot\n- Built APIs",
+    ),
+  );
+});
+test("review excerpts exclude contact lines and bound model input", () => {
+  const { evidence, requirements } = excerpts(sampleResume, sampleJD);
+  assert.ok(
+    evidence.length > 0 && evidence.length <= 6 && requirements.length === 3,
+  );
+  assert.ok(!evidence.join("").includes("@"));
+});
 test("no credit for JavaScript when Java is required", () =>
   assert.equal(
     analyse("JavaScript", sampleJD).skills.find((x) => x.name === "Java").cv,

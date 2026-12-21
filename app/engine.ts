@@ -7,6 +7,7 @@ export type Scan = {
   level: number;
   name: string;
   ai?: string;
+  highlights?: string[];
 };
 export type Version = {
   id: string;
@@ -89,18 +90,15 @@ export function role(s: string) {
     .slice(0, 72);
 }
 export function analyse(r: string, j: string, level = career(r)) {
+  const required = j
+    .split(/[;\n.]/)
+    .filter((l) => /\b(required|must|essential|mandatory)\b/i.test(l))
+    .join("\n");
+  const resumeLines = r.split("\n");
   let skills = [...new Set((tech + "," + soft).split(","))]
     .map((group) => {
       let names = group.split("|"),
-        priority = j
-          .split(/[;\n.]/)
-          .some(
-            (l) =>
-              count(l, names) &&
-              /\b(required|must|essential|mandatory)\b/i.test(l),
-          )
-          ? 2
-          : 1;
+        priority = count(required, names) ? 2 : 1;
       return {
         name: names[0],
         names,
@@ -108,7 +106,7 @@ export function analyse(r: string, j: string, level = career(r)) {
         soft: soft.split(",").includes(group),
         jd: count(j, names),
         cv: count(r, names),
-        evidence: r.split("\n").find((l) => count(l, names)),
+        evidence: resumeLines.find((l) => count(l, names)),
       };
     })
     .filter((x) => x.jd)
@@ -193,18 +191,29 @@ export function analyse(r: string, j: string, level = career(r)) {
   ].filter(Boolean);
   return { skills, score, checks, breakdown, tips, gaps };
 }
-export function tailor(r: string, j: string) {
+export function tailor(r: string, j: string, highlights: string[] = []) {
   let matched = analyse(r, j).skills.filter((s) => s.cv);
   let blocks = r.trim().split(/\n\s*\n/);
-  let rank = (l: string) => matched.filter((s) => count(l, s.names)).length;
+  let rank = (l: string) =>
+    matched.filter((s) => count(l, s.names)).length +
+    (highlights.some((x) => x && l.includes(x)) ? 100 : 0);
   let text = blocks.map((b) => {
     let lines = b.split("\n");
-    let bullets = lines
-      .filter((l) => /^[-•] /.test(l))
-      .sort((a, b) => rank(b) - rank(a));
-    return lines
-      .map((l) => (/^[-•] /.test(l) ? bullets.shift() : l))
-      .join("\n");
+    // Never move achievements across role headings.
+    for (let i = 0; i < lines.length;) {
+      if (!/^\s*[-•*] /.test(lines[i])) {
+        i++;
+        continue;
+      }
+      const start = i;
+      while (i < lines.length && /^\s*[-•*] /.test(lines[i])) i++;
+      lines.splice(
+        start,
+        i - start,
+        ...lines.slice(start, i).sort((a, b) => rank(b) - rank(a)),
+      );
+    }
+    return lines.join("\n");
   });
   text.splice(
     1,
@@ -220,6 +229,67 @@ export function tailor(r: string, j: string) {
         : ""),
   );
   return text.join("\n\n");
+}
+export function excerpts(resume: string, jd: string) {
+  const parts = (s: string) => [
+    ...new Set(
+      s
+        .split(/\n|(?<=[.!?])\s+/)
+        .map((x) => x.trim().replace(/^[-•*]\s+/, ""))
+        .filter(
+          (x) => x.length >= 20 && !/@|https?:|(?:\+?\d[ ()-]*){10,}/i.test(x),
+        )
+        .map((x) => x.slice(0, 360)),
+    ),
+  ];
+  const skills = analyse(resume, jd).skills;
+  const relevance = (s: string) =>
+    skills.reduce((n, x) => n + Number(pattern(x.names).test(s)), 0);
+  const rank = (lines: string[], limit: number) =>
+    lines
+      .map((line) => ({ line, value: relevance(line) }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, limit)
+      .map((x) => x.line);
+  return { requirements: rank(parts(jd), 3), evidence: rank(parts(resume), 6) };
+}
+export async function semanticReview(resume: string, jd: string) {
+  const { requirements, evidence } = excerpts(resume, jd);
+  if (!requirements.length || !evidence.length)
+    throw Error(
+      "Include descriptive sentences in both documents for AI review.",
+    );
+  const response = await fetch("/api/review", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requirements, evidence }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  const highlights: string[] = [];
+  const suggestions = requirements.map((line, i) => {
+    const row: number[] = result.scores[i];
+    const best = evidence[row.indexOf(Math.max(...row))];
+    const skills = analyse(best, line).skills;
+    const missing = skills.filter((s) => !s.cv).map((s) => s.name);
+    if (skills.some((s) => s.cv) || !skills.length) highlights.push(best);
+    const tip = missing.length
+      ? "If you used " +
+        missing.join(", ") +
+        ", describe where and how. Otherwise leave it out."
+      : /\d+%|\d+ users/i.test(best)
+        ? "Keep the measured result and explain your contribution."
+        : "Add a specific outcome or scale if you can verify it.";
+    return (
+      i + 1 + ". " + line + "\nClosest resume text — “" + best + "”\n" + tip
+    );
+  });
+  return {
+    ai:
+      "AI evidence review · GTE-small\nClosest passages can be partial matches. Check each before editing.\n\n" +
+      suggestions.join("\n\n"),
+    highlights: [...new Set(highlights)],
+  };
 }
 export const sampleResume =
   "Aarav Mehta\nBengaluru, India • aarav@example.com • +91 90000 00000\n\nSummary\nBackend developer with 3 years of experience building reliable web services.\n\nSkills\nJava, Spring Boot, REST APIs, PostgreSQL, Git, Docker\n\nExperience\nSoftware Engineer • Example Labs • 2023 – 2026\n- Improved query latency by 32% with PostgreSQL indexing.\n- Built REST APIs with Java and Spring Boot for 12,000 users.\n- Collaborated with product and design teams.\n\nProjects\nDeveloped a logistics dashboard with automated tests.\n\nEducation\nB.Tech in Computer Science";

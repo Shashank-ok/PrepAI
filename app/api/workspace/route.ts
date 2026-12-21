@@ -55,6 +55,7 @@ const scan = z.object({
   level: z.number().int().min(0).max(3),
   title: z.string().max(512),
   ai: z.string().max(30000).optional(),
+  highlights: z.array(z.string().max(360)).max(3).optional(),
 });
 const workspace = z.object({
   scans: z.array(scan),

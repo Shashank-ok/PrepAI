@@ -51,6 +51,7 @@ import {
   sampleResume,
   stages,
   tailor,
+  semanticReview,
   type Data,
   type Job,
   type Scan,
@@ -159,7 +160,7 @@ export default function App() {
   const [draft, V] = useState<Version>(blankVersion),
     [job, K] = useState<Job | null>(null),
     [archive, W] = useState(false),
-    [query, Y] = useState(""),
+    [query, Y] = useState("Software Engineer"),
     [city, C] = useState(""),
     [compare, L] = useState(""),
     [fallback, Z] = useState(false),
@@ -644,7 +645,7 @@ export default function App() {
                 builder({
                   ...blankVersion(),
                   name: s.title,
-                  text: tailor(s.resume, s.jd),
+                  text: tailor(s.resume, s.jd, s.highlights),
                 })
               }
             >
@@ -705,14 +706,70 @@ export default function App() {
                     {t}
                   </p>
                 ))}
-                <h3>Local AI review</h3>
+                <h3>AI resume review</h3>
                 {s.ai ? (
                   <p className="paper">{s.ai}</p>
                 ) : (
                   <>
                     <p>
-                      Use your browser’s built-in model, if installed. Your
-                      score stays rule-based.
+                      Compare job requirements with your experience. The score
+                      uses role and career-stage rules.
+                    </p>
+                    {cloud && (
+                      <>
+                        <p>
+                          Run AI review sends up to six resume excerpts and
+                          three job excerpts to PrepAI’s Supabase model. Tailor
+                          resume uses the findings to prioritise relevant
+                          bullets.
+                        </p>
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={async () => {
+                            B(true);
+                            try {
+                              const review = await semanticReview(
+                                s.resume,
+                                s.jd,
+                              );
+                              await update({ ...s, ...review });
+                            } catch (e) {
+                              if (fallback) {
+                                try {
+                                  await update({
+                                    ...s,
+                                    ai: await localReview(
+                                      s.resume,
+                                      s.jd,
+                                      false,
+                                    ),
+                                  });
+                                } catch {
+                                  error(e);
+                                }
+                              } else error(e);
+                            } finally {
+                              B(false);
+                            }
+                          }}
+                        >
+                          <Sparkles />
+                          {busy ? "Reviewing…" : "Run AI review"}
+                        </button>
+                        <label className="inline">
+                          <input
+                            type="checkbox"
+                            checked={fallback}
+                            onChange={(e) => Z(e.target.checked)}
+                          />
+                          If unavailable, try my browser’s installed model
+                          automatically
+                        </label>
+                      </>
+                    )}
+                    <p>
+                      For an on-device review, use an installed browser model.
                     </p>
                     {typeof window !== "undefined" &&
                       ["localhost", "127.0.0.1"].includes(
@@ -915,12 +972,15 @@ export default function App() {
     );
   }
   const [selected, selectResume] = useState("");
+  const searchId = useRef(0);
   async function searchJobs() {
+    const request = ++searchId.current;
     SetStatus("Checking employer listings…");
     SetResults([]);
     try {
       const res = await fetch("/api/jobs");
       const listings = await res.json();
+      if (request !== searchId.current) return;
       if (!res.ok) throw Error();
       const words = query.toLowerCase().split(/\s+/).filter(Boolean);
       const source =
@@ -931,9 +991,17 @@ export default function App() {
       const found = listings
         .filter(
           (x: any) =>
-            place(x.city).includes(place(city)) &&
-            words.some((w) => pattern([w]).test(x.title + " " + x.description)),
+            (place(city) === "india" || place(x.city).includes(place(city))) &&
+            words.every((w) =>
+              pattern([w]).test(x.title + " " + x.description),
+            ),
         )
+        .map((x: any) => ({
+          ...x,
+          rank: words.filter((w) => pattern([w]).test(x.title)).length,
+        }))
+        .sort((a: any, b: any) => b.rank - a.rank)
+        .slice(0, 60)
         .map((x: any) => {
           const jd = x.title + "\n" + x.description;
           const a = source && x.description ? analyse(source, jd) : null;
@@ -946,7 +1014,6 @@ export default function App() {
               .slice(0, 4)
               .map((s) => s.name)
               .join(", "),
-            rank: words.filter((w) => pattern([w]).test(x.title)).length,
           };
         })
         .sort(
@@ -957,17 +1024,27 @@ export default function App() {
       SetResults(found);
       SetStatus(
         found.length
-          ? found.length + " openings from employer boards"
-          : "No employer results. Try the platform searches below.",
+          ? "Showing " +
+              found.length +
+              " employer matches · " +
+              [...new Set(found.map((x: any) => x.company))].join(", ")
+          : "No employer results. Try the platform searches above.",
       );
     } catch {
-      SetStatus(
-        "Employer feeds are unavailable. Use the direct searches below.",
-      );
+      if (request === searchId.current)
+        SetStatus(
+          "Employer feeds are unavailable. Use the external searches above.",
+        );
     }
   }
   function jobs() {
-    const q = encodeURIComponent(query),
+    const term = query.trim() || "Software Engineer";
+    const indexed = (site: string) =>
+      "https://www.google.com/search?q=" +
+      encodeURIComponent(
+        "site:" + site + " " + term + " " + (city.trim() || "India") + " jobs",
+      );
+    const q = encodeURIComponent(term),
       l = encodeURIComponent(city || "India"),
       slug = (s: string) =>
         s
@@ -975,25 +1052,26 @@ export default function App() {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "");
     const place = slug(city || "india").replace("bengaluru", "bangalore"),
-      jobSlug = slug(query);
+      jobSlug = slug(term);
     const platforms: Record<string, string> = {
       LinkedIn:
         "https://www.linkedin.com/jobs/search/?keywords=" +
         q +
         "&location=" +
         l,
-      Naukri: "https://www.naukri.com/" + jobSlug + "-jobs-in-" + place,
+      Naukri: /[+#]/.test(term)
+        ? indexed("naukri.com/job-listings")
+        : "https://www.naukri.com/" + jobSlug + "-jobs-in-" + place,
       Indeed: "https://in.indeed.com/jobs?q=" + q + "&l=" + l,
-      Wellfound: "https://wellfound.com/role/l/" + jobSlug + "/" + place,
-      Instahyre: "https://www.instahyre.com/search-jobs/",
-      Internshala:
-        "https://internshala.com/jobs/" + jobSlug + "-jobs-in-" + place + "/",
-      Cutshort: "https://cutshort.io/jobs/" + jobSlug + "-jobs-in-" + place,
+      Wellfound: indexed("wellfound.com/jobs"),
+      Instahyre: indexed("instahyre.com"),
+      Internshala: indexed("internshala.com"),
+      Cutshort: indexed("cutshort.io/job"),
       "Company careers":
         "https://www.google.com/search?q=" +
         encodeURIComponent(
           "(site:jobs.lever.co OR site:job-boards.greenhouse.io OR site:jobs.ashbyhq.com) " +
-            query +
+            term +
             " " +
             (city || "India"),
         ),
@@ -1006,6 +1084,7 @@ export default function App() {
             aria-label="Choose resume for ranking"
             value={selected}
             onChange={(e) => {
+              searchId.current++;
               selectResume(e.target.value);
               Y(
                 data.scans.find((s) => s.id === e.target.value)?.title || query,
@@ -1037,18 +1116,58 @@ export default function App() {
               required
               placeholder="Job title or skill"
               value={query}
-              onChange={(e) => Y(e.target.value)}
+              onChange={(e) => {
+                searchId.current++;
+                Y(e.target.value);
+                SetResults([]);
+                SetStatus("");
+              }}
             />
             <input
               placeholder="City or remote"
               value={city}
-              onChange={(e) => C(e.target.value)}
+              onChange={(e) => {
+                searchId.current++;
+                C(e.target.value);
+                SetResults([]);
+                SetStatus("");
+              }}
             />
             <button className="primary">
               <Search />
               Search
             </button>
           </form>
+          <details open>
+            <summary>Search on eight job sources</summary>
+            <p>
+              Open a search for {term} in {city || "India"}. Indexed searches
+              use Google and may include expired listings. Save a listing with
+              its URL in Job Tracker.
+            </p>
+            <div className="pair">
+              {Object.entries(platforms).map(([name, url]) => (
+                <a
+                  className="row"
+                  href={url}
+                  key={name}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {name}
+                  <small>
+                    {url.includes("google.com/")
+                      ? "Indexed search"
+                      : "Direct search"}
+                  </small>
+                  <ArrowUpRight />
+                </a>
+              ))}
+            </div>
+            <button className="link" onClick={() => track(term)}>
+              Track an external listing
+            </button>
+          </details>
           <p>{status}</p>
           {results.map((x) => (
             <div key={x.url} className="row">
@@ -1086,11 +1205,6 @@ export default function App() {
               </button>
             </div>
           ))}
-          <h3>Search on job platforms</h3>
-          <p>
-            Opens external sites. Some require sign-in or manual filters. Copy
-            your search if the site drops a filter.
-          </p>
           <button
             className="link"
             onClick={() =>
@@ -1102,20 +1216,6 @@ export default function App() {
           >
             Copy search
           </button>
-          <div className="pair">
-            {Object.entries(platforms).map(([name, url]) => (
-              <a
-                className="row"
-                href={url}
-                key={name}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {name}
-                <ArrowUpRight />
-              </a>
-            ))}
-          </div>
         </section>
       </>
     );
@@ -1291,13 +1391,40 @@ export default function App() {
       return (
         <form
           className="form"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             let f = new FormData(e.currentTarget);
+            const description = String(f.get("targetJD") || "").trim();
+            f.delete("targetJD");
+            const skills = String(f.get("Skills") || "").trim();
+            const target = String(f.get("Target role") || "").trim();
+            if (!String(f.get("Summary") || "").trim() && skills && target)
+              f.set(
+                "Summary",
+                "Seeking a " +
+                  target +
+                  " role. Core skills include " +
+                  skills.replace(/\.$/, "") +
+                  ".",
+              );
             let text = Array.from(f.entries())
               .filter(([, v]) => String(v).trim())
               .map(([k, v], i) => (i < 2 ? String(v) : k + "\n" + v))
               .join("\n\n");
+            if (description) {
+              B(true);
+              try {
+                const review = await semanticReview(text, description);
+                text = tailor(text, description, review.highlights);
+                N(
+                  "Draft tailored using your details. Review it before applying.",
+                );
+              } catch {
+                N("AI unavailable. Created a draft from your details.");
+              } finally {
+                B(false);
+              }
+            }
             V({
               ...blankVersion(),
               name: String(f.get("Full name")) + " resume",
@@ -1322,7 +1449,22 @@ export default function App() {
               <textarea required={i < 2} name={k} />
             </label>
           ))}
-          <button className="primary">Create draft</button>
+          {cloud && (
+            <label>
+              Job description for AI tailoring (optional)
+              <textarea
+                name="targetJD"
+                placeholder="Start with the job title. Leave blank for a standard draft."
+              />
+              <small>
+                Adding a description sends selected excerpts to Supabase for AI
+                matching.
+              </small>
+            </label>
+          )}
+          <button disabled={busy} className="primary">
+            {busy ? "Building…" : "Create draft"}
+          </button>
         </form>
       );
     if (modal === "Notifications") return reminder();
