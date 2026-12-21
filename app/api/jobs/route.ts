@@ -127,6 +127,8 @@ function dailySearch() {
     "backend",
   ][new Date().getUTCDay()];
   const results = (async () => {
+    const batch = await cacheBatch();
+    if (!batch.claimed) return batch.entries;
     const response = await fetch(
       "https://serpapi.com/account.json?" +
         new URLSearchParams({ api_key: key }),
@@ -135,17 +137,15 @@ function dailySearch() {
         redirect: "error",
         signal: AbortSignal.timeout(5000),
       },
-    );
-    if (!response.ok) return [];
+    ).catch(() => null);
+    if (!response?.ok) return batch.entries;
     const account = await response.json();
     if (
       account.plan_monthly_price !== 0 ||
       !/free/i.test(account.plan_name || account.plan_id || "") ||
       !(account.plan_searches_left >= 8)
     )
-      return [];
-    const batch = await cacheBatch();
-    if (!batch.claimed) return batch.entries;
+      return batch.entries;
     const fresh = await Promise.allSettled(
       [...Object.keys(queries), "Google Jobs"].map(async (name) => {
         const jobs = name === "Google Jobs";

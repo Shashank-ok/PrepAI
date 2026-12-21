@@ -1,4 +1,16 @@
 import test from "node:test";
+import { terms, overlap } from "../app/listings.ts";
+test("sparse excerpts use relevant terms without inventing a score", () => {
+  const cv = terms("Snowflake developer with Python experience");
+  assert.ok(
+    overlap(cv, "Snowflake developer", "").weight >
+      overlap(cv, "Unrelated", "Experience with Python").weight,
+  );
+  assert.deepEqual(
+    overlap(cv, "Other work", "Experience with hiring").words,
+    [],
+  );
+});
 import assert from "node:assert/strict";
 import { sourceOf, alertListings, indexedResults } from "../app/listings.ts";
 const examples = {

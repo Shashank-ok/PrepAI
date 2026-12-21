@@ -8,6 +8,28 @@ export const domains: Record<string, string> = {
   Cutshort: "cutshort.io",
 };
 export const sources = [...Object.keys(domains), "Company careers"];
+const ignore = new Set(
+  "your with that from this their have will they about company role experience years year skills required working work team other must should india bengaluru bangalore across building including using seeking hiring looking".split(
+    " ",
+  ),
+);
+export function terms(value: string) {
+  return new Set(
+    (value.toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) || []).filter(
+      (word) => !ignore.has(word),
+    ),
+  );
+}
+export function overlap(cv: Set<string>, title: string, description: string) {
+  const headline = terms(title);
+  const common = [...terms(title + " " + description)].filter((word) =>
+    cv.has(word),
+  );
+  return {
+    weight: common.reduce((sum, term) => sum + (headline.has(term) ? 3 : 1), 0),
+    words: common.slice(0, 4),
+  };
+}
 export type Listing = {
   title: string;
   company: string;

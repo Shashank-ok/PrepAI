@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { alertListings, sources } from "./listings";
+import { alertListings, sources, overlap, terms } from "./listings";
 import {
   LayoutDashboard,
   ScanLine,
@@ -1056,6 +1056,7 @@ export default function App() {
         }))
         .sort((a: any, b: any) => b.rank - a.rank);
       const found = [];
+      const cv = terms(source || "");
       for (const x of matches) {
         if (found.length % 20 === 0) {
           if (request !== searchId.current) return;
@@ -1066,21 +1067,30 @@ export default function App() {
         }
         const jd = x.title + "\n" + x.description;
         const a = source && x.description ? analyse(source, jd) : null;
+        const shared = source ? overlap(cv, x.title, x.description) : null;
         found.push({
           ...x,
           jd,
           score: a?.score ?? undefined,
-          hits: a?.skills
-            .filter((s) => s.cv)
-            .slice(0, 4)
-            .map((s) => s.name)
-            .join(", "),
+          overlap: shared?.weight || 0,
+          hits:
+            shared && a?.score == null
+              ? shared.words.length
+                ? "Shared terms · " + shared.words.join(", ")
+                : "Limited detail · no shared terms found"
+              : a?.skills
+                  .filter((s) => s.cv)
+                  .slice(0, 4)
+                  .map((s) => s.name)
+                  .join(", "),
         });
       }
       if (request !== searchId.current) return;
       found.sort(
         (a: any, b: any) =>
-          (b.score ?? -1) - (a.score ?? -1) || b.rank - a.rank,
+          (b.score ?? -1) - (a.score ?? -1) ||
+          b.overlap - a.overlap ||
+          b.rank - a.rank,
       );
       SetResults(found);
       SetStatus(
@@ -1295,6 +1305,12 @@ export default function App() {
             </button>
           </details>
           <p>{status}</p>
+          {currentResume && results.some((x) => x.score == null) && (
+            <small>
+              Jobs without enough skill detail for a percentage appear after
+              scored matches, ranked by terms shared with your resume.
+            </small>
+          )}
           {results.length > 0 && (
             <select
               aria-label="Filter by job source"
