@@ -31,6 +31,16 @@ a {
     color 0.16s;
   border-radius: 9px;
 }
+button,
+summary,
+nav a,
+.jobInfo {
+  user-select: none;
+}
+summary {
+  cursor: pointer;
+  font-weight: 650;
+}
 button:hover,
 a:hover {
   color: var(--green);
@@ -660,17 +670,119 @@ mark {
 mark.yes {
   background: #ccf5e6;
 }
-.preview {
-  min-height: 420px;
+.sectionLink {
+  width: 100%;
+  justify-content: space-between;
+  font: inherit;
+  letter-spacing: inherit;
+}
+nav .navGroup button {
+  padding: 0;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+nav .navGroup button:hover {
+  background: none;
+  color: var(--green);
+}
+.jobRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 20px;
+  padding: 16px 0;
+}
+.jobInfo {
+  display: grid;
+  gap: 4px;
+  justify-content: stretch;
+  min-width: 0;
+}
+.jobInfo strong {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.jobInfo:hover strong {
+  text-decoration: underline;
+}
+.jobRow details {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.jobRow summary {
   font-size: 13px;
+  color: var(--green);
+  width: fit-content;
 }
-.preview:first-line {
-  font-size: 21px;
-  font-weight: 700;
-  color: #00695b;
+.jobRow details p {
+  white-space: pre-line;
+  max-width: 90ch;
 }
-.classic {
-  font-family: Georgia, serif;
+.jobActions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: 8px;
+}
+.jobActions button {
+  min-height: 38px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-size: 13px;
+  gap: 6px;
+  padding: 0 14px;
+}
+.jobActions svg {
+  width: 16px;
+  height: 16px;
+}
+.pageFrame {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 1px 8px #152b401f;
+  outline: 1px solid #dfe6eb;
+  width: 100%;
+  min-width: 0;
+}
+.resumeSheet {
+  width: 210mm;
+  padding: 12mm 13mm;
+  font-family: Arial, sans-serif;
+  color: #202b35;
+  background: white;
+  overflow-wrap: anywhere;
+  transform-origin: top left;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.cv-name {
+  font-weight: bold;
+  font-size: 20pt;
+  line-height: 25pt;
+  color: #153e59;
+}
+.cv-contact {
+  color: #394e60;
+}
+.cv-role {
+  margin-top: calc(var(--gap) / 2);
+  font-weight: bold;
+}
+.cv-heading {
+  margin-top: var(--gap);
+  margin-bottom: 2pt;
+  break-after: avoid;
+  font-weight: bold;
+  color: #153e59;
+  letter-spacing: 0.04em;
+  border-bottom: 0.65pt solid #8196a8;
+}
+.cv-bullet {
+  padding-left: 11pt;
+  text-indent: -11pt;
 }
 .edit {
   min-height: 410px;
@@ -767,6 +879,21 @@ mark.yes {
   }
 }
 @media (max-width: 670px) {
+  .jobRow {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .jobRow > .jobActions {
+    grid-column: 1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin: 0;
+  }
+  .jobActions button {
+    padding: 0 6px;
+    min-height: 42px;
+  }
   .pair,
   .report {
     grid-template-columns: 1fr;
@@ -854,27 +981,15 @@ mark.yes {
 @media print {
   body,
   .workspace,
-  main,
-  .preview {
+  main {
     background: white !important;
     margin: 0 !important;
     width: 100% !important;
     padding: 0 !important;
   }
-  .shell * {
-    visibility: hidden;
-  }
-  .preview {
-    visibility: visible;
-    position: absolute;
-    inset: 0;
-    line-height: 1.5;
-  }
-  .preview:first-line {
-    color: black;
-  }
   @page {
-    margin: 18mm;
+    size: A4;
+    margin: 12mm 13mm;
   }
 }
 @media (min-width: 850px) and (max-height: 850px) {
@@ -966,8 +1081,21 @@ mark.yes {
     box-shadow: none;
     padding: 0;
   }
-  .preview {
-    position: static !important;
-    min-height: 0;
+  .pageNote,
+  .pageFrame + button {
+    display: none;
+  }
+  .pageFrame {
+    height: auto !important;
+    aspect-ratio: auto;
+    overflow: visible;
+    box-shadow: none;
+    outline: none;
+  }
+  .resumeSheet {
+    position: static;
+    transform: none !important;
+    padding: 0;
+    width: 100%;
   }
 }

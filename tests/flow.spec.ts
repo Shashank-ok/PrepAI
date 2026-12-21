@@ -31,8 +31,34 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await expect(page.getByText("New version saved")).toBeVisible();
   const dl = page.waitForEvent("download");
   await click("DOCX");
-  const path = await (await dl).path();
-  const pdf = await page.pdf();
+  const download = await dl;
+  await download.saveAs("test-results/sample.docx");
+  const path = await download.path();
+  const pdf = await page.pdf({ preferCSSPageSize: true });
+  const countPages = (buffer: Buffer) =>
+    buffer.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length;
+  expect(countPages(pdf)).toBe(1);
+  await page
+    .locator(".pageFrame")
+    .screenshot({ path: "test-results/resume.png" });
+  const dense =
+    sampleResume +
+    "\n" +
+    "- Improved indexing for 200 reports using PostgreSQL and Java services.\n".repeat(
+      39,
+    );
+  await page.locator(".edit").fill(dense);
+  await expect(page.locator(".pageNote")).toContainText("Fits one");
+  const denseDownload = page.waitForEvent("download");
+  await click("DOCX");
+  await (await denseDownload).saveAs("test-results/dense.docx");
+  expect(countPages(await page.pdf({ preferCSSPageSize: true }))).toBe(1);
+  await page.locator(".edit").fill(dense.repeat(3));
+  await expect(page.locator(".pageNote")).toContainText("Over one page");
+  expect(
+    countPages(await page.pdf({ preferCSSPageSize: true })),
+  ).toBeGreaterThan(1);
+  await page.locator(".edit").fill(sampleResume);
   await click("Scan History");
   await page.locator(".row").first().click();
   await click("Track job");
@@ -59,13 +85,18 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await page.route("**/api/jobs", (route) =>
     route.fulfill({
       json: Array.from({ length: 75 }, (_, i) => ({
-        title: "Developer",
+        title:
+          i === 74
+            ? "Data Engineer-Data Platforms-Databricks at IBM"
+            : "Developer",
         company: "Demo " + i,
         city: "Pune",
         source: "Company careers",
         description:
           i === 74
-            ? "Java developer using Spring Boot and PostgreSQL for services"
+            ? "Java developer using Spring Boot and PostgreSQL for services. ".repeat(
+                6,
+              )
             : "Develop applications in Python, Django and Azure for clients",
         url: "https://example.org/job/" + i,
       })),
@@ -76,6 +107,34 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await expect(page.locator(".form > div.row").first()).toContainText(
     "Demo 74",
   );
+  const first = page.locator(".jobRow").first();
+  await first.locator("summary").click();
+  for (const width of [1440, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const xs = await page
+      .locator(".jobActions")
+      .evaluateAll((nodes) => nodes.map((x) => x.getBoundingClientRect().left));
+    expect(new Set(xs).size).toBe(1);
+    expect(
+      await first
+        .locator("button")
+        .evaluateAll((nodes) =>
+          nodes.every(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              getComputedStyle(el).whiteSpace === "nowrap",
+          ),
+        ),
+    ).toBe(true);
+    await first.screenshot({ path: "test-results/row-" + width + ".png" });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await first.getByRole("button", { name: "Scan", exact: true }).click();
+  await expect(page.getByLabel("Job description")).toHaveValue(/Databricks/);
+  await click("Find Jobs");
+  await first.getByRole("button", { name: "Save job", exact: true }).click();
+  await expect(page.getByLabel("Company")).toHaveValue("Demo 74");
+  await page.keyboard.press("Escape");
   await page.getByText("Add listings from job alerts").click();
   await page
     .getByLabel("Job listings")

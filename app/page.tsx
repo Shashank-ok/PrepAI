@@ -58,7 +58,8 @@ import {
   type Scan,
   type Version,
 } from "./engine";
-import { parseFile, word, localReview } from "./files";
+import { parseFile, word, localReview, resumeLines, formats } from "./files";
+import { useLayoutEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 const cloud =
   process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -140,7 +141,59 @@ async function api(action: string, body: object = {}) {
   if (!r.ok) throw Error(value.error);
   return value;
 }
+function ResumePage({ text, fit }: { text: string; fit: { current: number } }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const [warning, warn] = useState(false);
+  useLayoutEffect(() => {
+    const page = sheet.current!;
+    const box = page.parentElement!;
+    const resize = () => {
+      const scale = Math.min(1, box.clientWidth / page.offsetWidth);
+      page.style.transform = "scale(" + scale + ")";
+      box.style.height =
+        Math.ceil(Math.max(page.offsetHeight, (297 * 96) / 25.4) * scale) +
+        "px";
+    };
+    const target = (297 * 96) / 25.4;
+    for (const [index, style] of formats.entries()) {
+      fit.current = index;
+      page.style.fontSize = style.size + "pt";
+      page.style.lineHeight = style.leading + "pt";
+      page.style.setProperty("--gap", style.gap + "pt");
+      if (page.offsetHeight <= target - 18) break;
+    }
+    warn(page.offsetHeight > target);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text, fit]);
+  return (
+    <>
+      <small className="pageNote" role="status">
+        {!text.trim()
+          ? "A4 · Single column"
+          : warning
+            ? "Over one page. Shorten the least relevant details to fit. All text will be exported."
+            : "Fits one A4 page in the preview"}
+      </small>
+      <div className="pageFrame">
+        <div className="resumeSheet" ref={sheet}>
+          {resumeLines(text).map(({ kind, value }, i) => (
+            <div key={i} className={"cv-" + kind}>
+              {value}
+            </div>
+          ))}
+          {!text.trim() && (
+            <span>Start typing or build a draft from your details.</span>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 export default function App() {
+  const fit = useRef(0);
   const [page, P] = useState(1),
     [mobile, M] = useState(false),
     [small, S] = useState(false),
@@ -387,7 +440,12 @@ export default function App() {
         </button>
       ))
     ) : (
-      <p>No reminders yet. Set a date in your job tracker to see it here.</p>
+      <p>
+        No reminders yet.{" "}
+        <button className="link" onClick={() => go(5)}>
+          Set a date in Job Tracker
+        </button>
+      </p>
     );
   }
   const preview = () =>
@@ -567,7 +625,12 @@ export default function App() {
         </button>
       ))
     ) : (
-      <p>No scans yet. Start by comparing a resume with a job description.</p>
+      <p>
+        No scans yet.{" "}
+        <button className="link" onClick={() => go(1)}>
+          Start a new scan
+        </button>
+      </p>
     );
   }
   function report(s: Scan) {
@@ -884,13 +947,10 @@ export default function App() {
               value={draft.name}
               onChange={(e) => patch({ name: e.target.value })}
             />
-            <select
-              value={draft.classic ? "Classic" : "Modern"}
-              onChange={(e) => patch({ classic: e.target.value === "Classic" })}
-            >
-              <option>Modern</option>
-              <option>Classic</option>
-            </select>
+            <small>
+              Use a separate line for your name, section headings and each
+              bullet. Start bullets with a dash.
+            </small>
             <textarea
               className="edit"
               value={draft.text}
@@ -937,15 +997,7 @@ export default function App() {
                 </option>
               ))}
             </select>
-            <div
-              className={
-                "paper preview " +
-                ((previous || draft).classic ? "classic" : "")
-              }
-            >
-              {(previous || draft).text ||
-                "Your resume preview will appear here."}
-            </div>
+            <ResumePage text={(previous || draft).text} fit={fit} />
             {previous ? (
               <button
                 className="secondary"
@@ -964,11 +1016,9 @@ export default function App() {
                   className="secondary"
                   disabled={!draft.text.trim()}
                   onClick={() =>
-                    word(
-                      draft.text,
-                      draft.name || "Resume",
-                      draft.classic,
-                    ).catch(error)
+                    word(draft.text, draft.name || "Resume", fit.current).catch(
+                      error,
+                    )
                   }
                 >
                   <Download />
@@ -1332,11 +1382,14 @@ export default function App() {
             .filter((x) => !board || x.source === board)
             .slice(0, limit)
             .map((x) => (
-              <div key={x.url} className="row">
-                <div>
-                  <a href={x.url} target="_blank" rel="noreferrer">
-                    {x.title} ↗
-                  </a>
+              <div key={x.url} className="row jobRow">
+                <a
+                  className="jobInfo"
+                  href={x.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <strong>{x.title} ↗</strong>
                   <small>
                     {x.source} · {x.company ? x.company + " · " : ""}
                     {x.city}
@@ -1344,36 +1397,41 @@ export default function App() {
                     {x.score != null ? " · " + x.score + "% match" : ""}
                   </small>
                   <small>{x.hits}</small>
-                  <details>
-                    <summary>View details</summary>
-                    <p>{x.description}</p>
-                  </details>
+                </a>
+                <details>
+                  <summary>View details</summary>
+                  <p>{x.description}</p>
+                </details>
+                <div className="jobActions">
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      A(
+                        data.versions.find((v) => v.id === currentResume)
+                          ?.text ||
+                          data.scans.find((s) => s.id === currentResume)
+                            ?.resume ||
+                          "",
+                      );
+                      T(!!currentResume);
+                      F("");
+                      J(x.jd);
+                      go(1);
+                    }}
+                  >
+                    <ScanLine />
+                    Scan
+                  </button>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      track(x.title, x.jd, x.url, x.company, x.score)
+                    }
+                  >
+                    <Bookmark />
+                    Save job
+                  </button>
                 </div>
-                <button
-                  className="link"
-                  onClick={() => {
-                    A(
-                      data.versions.find((v) => v.id === currentResume)?.text ||
-                        data.scans.find((s) => s.id === currentResume)
-                          ?.resume ||
-                        "",
-                    );
-                    T(!!currentResume);
-                    F("");
-                    J(x.jd);
-                    go(1);
-                  }}
-                >
-                  Scan
-                </button>
-                <button
-                  className="link"
-                  onClick={() =>
-                    track(x.title, x.jd, x.url, x.company, x.score)
-                  }
-                >
-                  Save job
-                </button>
               </div>
             ))}
           {board && !results.some((x) => x.source === board) && (
@@ -1775,12 +1833,14 @@ export default function App() {
             return (
               <div key={i}>
                 {(i === 0 || i === 1 || i === 4) && (
-                  <small>
-                    {i === 0
-                      ? "Workspace"
-                      : i === 1
-                        ? "Resume tools"
-                        : "Job search"}
+                  <small className="navGroup">
+                    <button onClick={() => go(i)}>
+                      {i === 0
+                        ? "Workspace"
+                        : i === 1
+                          ? "Resume tools"
+                          : "Job search"}
+                    </button>
                   </small>
                 )}
                 <button
@@ -1828,9 +1888,9 @@ export default function App() {
           >
             <PanelLeft />
           </button>
-          <span className="crumb">
+          <button className="crumb" onClick={() => go(0)}>
             Workspace <ChevronRight />
-          </span>
+          </button>
           <strong>{nav[page] || "Match Report"}</strong>
           <div className="spacer" />
           <button
@@ -1902,16 +1962,31 @@ export default function App() {
               </div>
               <div className="pair">
                 <section className="card">
-                  <h3>Recent scans</h3>
+                  <h3>
+                    <button className="sectionLink" onClick={() => go(6)}>
+                      Recent scans <ChevronRight />
+                    </button>
+                  </h3>
                   {history(4)}
                 </section>
                 <section className="card">
-                  <h3>Reminders</h3>
+                  <h3>
+                    <button
+                      className="sectionLink"
+                      onClick={() => O("Notifications")}
+                    >
+                      Reminders <ChevronRight />
+                    </button>
+                  </h3>
                   {reminder()}
                 </section>
               </div>
               <section className="card">
-                <h3>Applications</h3>
+                <h3>
+                  <button className="sectionLink" onClick={() => go(5)}>
+                    Applications <ChevronRight />
+                  </button>
+                </h3>
                 {stages.map((t) => (
                   <button key={t} className="row" onClick={() => go(5)}>
                     {t}
