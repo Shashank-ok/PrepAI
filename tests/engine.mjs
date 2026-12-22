@@ -1,6 +1,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detected, readProfiles, structure } from "../app/resume.ts";
+import { detected, readProfiles, structure, styled } from "../app/resume.ts";
+test("format a pasted CV without losing role boundaries, dates or wrapped bullets", () => {
+  const cv = structure(
+    "Candidate\nExperience\nEngineer at Example Labs\nJan 2024 – Present | Pune\n- Improved the release process\nfor 12 teams.\n- Mentored an intern\n\nDeveloper | Example Systems | 2022 – 2024\n- Built services\nTechnical Skills\nLanguages: Java, Python\nProjects\n• Network Monitor Jan 2024 – Mar 2024\n- Tech used: C++, SQL\nEducation\nB.Tech | Example University | 2018 – 2022",
+  );
+  assert.deepEqual(
+    cv.left.map((e) => e.kind),
+    [
+      "heading",
+      "item",
+      "org",
+      "meta",
+      "bullet",
+      "bullet",
+      "divider",
+      "item",
+      "org",
+      "meta",
+      "bullet",
+      "heading",
+      "skill",
+    ],
+  );
+  assert.equal(cv.left[4].text, "Improved the release process for 12 teams.");
+  assert.equal(styled(cv.left.at(-1))[0].accent, true);
+  assert.deepEqual(
+    cv.right.map((e) => e.kind),
+    ["heading", "item", "org", "meta", "heading", "project", "meta", "bullet"],
+  );
+  assert.equal(cv.right[6].text, "Jan 2024 – Mar 2024");
+  assert.equal(styled(cv.right.at(-1)).at(-1).bold, true);
+});
 test("reviewed URLs override imported links and reject misleading hosts", () => {
   const t =
     "Example Name +91-9000000000\none@example.org | two@example.org\ngithub.com/candidate\nhttps://github.com/candidate/project\nEDUCATION\nUniversity\nEXPERIENCE\nDeveloper";

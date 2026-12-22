@@ -66,6 +66,73 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await page
     .locator(".pageFrame")
     .screenshot({ path: "test-results/resume.png" });
+  const showcase = `Aarav Mehta
+Software Engineer
+Bengaluru, India • aarav@example.com • +91 90000 00000
+
+Experience
+Software Engineer
+Example Labs
+Mar 2023 – Present | Bengaluru
+- Tech used: Java, Spring Boot, Redis, PostgreSQL
+- Built REST APIs for an order management system used by 12,000 merchants.
+- Reduced query latency by 32% by indexing payment records and caching the most frequent requests.
+- Migrated deployments to Docker and added integration tests to the release pipeline.
+
+Software Engineering Intern | Sample Systems | Apr 2022 – Aug 2022 | Remote
+- Implemented a React dashboard for customer support teams to track incidents by region.
+- Cut the time spent preparing reports by 40% with Python scripts.
+
+Technical Skills
+Languages: Java, Python, TypeScript, SQL
+Frameworks: Spring Boot, React, Node.js
+Databases: PostgreSQL, Redis, MongoDB
+Tools: Git, AWS, Docker, Kubernetes
+
+Achievements
+Won first place in a college hackathon with a team of four.
+Solved 500+ data structures and algorithms problems.
+
+Education
+B.Tech (CSE) · 8.6 CGPA
+Example University, Bengaluru
+2019 – 2023
+
+Higher Secondary · 92%
+Example Public School
+2019
+
+Projects
+Transit Insights | https://example.org/transit
+- Tech used: React, TypeScript, PostgreSQL
+- Designed a live view of delays across 24 bus routes using real-time arrival data.
+- Built filters for route, stop and time of day to help planners identify recurring bottlenecks.
+
+Notes & Search
+https://github.com/example/search_app
+- Developed full-text search across 10,000 documents using PostgreSQL.
+- Added keyboard navigation and offline sync for saved results.
+
+Deployment Monitor
+- Tech used: Java, Docker, AWS
+- Built a status dashboard for 18 services with automatic alerts for failed deployments.`;
+  await page.locator(".edit").fill(showcase);
+  expect(countPages(await directPDF("showcase"))).toBe(1);
+  await click("Enlarge preview");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const source = page.waitForEvent("download");
+  await click("LaTeX (.tex)");
+  await (await source).saveAs("test-results/showcase.tex");
+  const tex = await (
+    await import("fs/promises")
+  ).readFile("test-results/showcase.tex", "utf8");
+  expect(tex).toContain("\\cvbullet{");
+  expect(tex).toContain("Notes \\& Search");
+  expect(tex).toContain("32\\%");
+  const cvDownload = page.waitForEvent("download");
+  await click("DOCX");
+  await (await cvDownload).saveAs("test-results/showcase.docx");
   const dense =
     sampleResume +
     "\n" +
@@ -193,6 +260,13 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
     buffer: await (await import("fs/promises")).readFile(path),
   });
   await expect(page.getByLabel("Resume text")).toHaveValue(/Aarav/);
+  await page.locator("[type=file]").setInputFiles("test-results/showcase.pdf");
+  await expect(page.getByLabel("Resume text")).toHaveValue(
+    /https:\/\/example\.org\/transit/,
+  );
+  await expect(page.getByLabel("Resume text")).toHaveValue(
+    /github\.com\/example\/search_app/,
+  );
   await expect(page.getByLabel("Resume text")).toHaveValue(
     /github\.com\/example/,
   );

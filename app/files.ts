@@ -1,4 +1,4 @@
-import { detected } from "./resume";
+import { detected, webLink } from "./resume";
 export async function parseFile(file: File) {
   if (file.size > 5242880) throw Error("Choose a file under 5 MB.");
   let buffer = await file.arrayBuffer(),
@@ -13,10 +13,43 @@ export async function parseFile(file: File) {
       if (doc.numPages > 20) throw Error("Use a resume with at most 20 pages.");
       for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i);
-        for (const link of await page.getAnnotations())
+        const links = await page.getAnnotations();
+        for (const link of links)
           if (link.url) annotations.push(...detected(link.url));
-        for (const item of (await page.getTextContent()).items)
-          if ("str" in item) text += item.str + (item.hasEOL ? "\n" : " ");
+        // PDF link labels and destinations are separate. Match the end of a
+        // label to its rectangle so a repository stays with its own project.
+        for (const item of (await page.getTextContent()).items) {
+          if (!("str" in item)) continue;
+          let value = item.str;
+          const label = value.match(
+            /(?:^|\s)(github|live link|live demo|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})\s*$/i,
+          );
+          if (label) {
+            const x = item.transform[4] + item.width - 1,
+              y = item.transform[5];
+            const dest = links.find(
+              (a) =>
+                a.url &&
+                a.rect &&
+                a.rect[0] - 1 <= x &&
+                a.rect[2] + 1 >= x &&
+                a.rect[1] - 1 <= y &&
+                a.rect[3] + 1 >= y,
+            )?.url;
+            const url = dest && webLink(dest);
+            if (
+              url &&
+              !detected(url).length &&
+              (!label[1].includes(".") ||
+                new URL(url).hostname.replace(/^www\./, "") ===
+                  label[1].toLowerCase()) &&
+              (!/^github$/i.test(label[1]) ||
+                /^https:\/\/(?:www\.)?github\.com\/[^/]+\/[^/]+/i.test(url))
+            )
+              value = value.slice(0, label.index) + " " + url;
+          }
+          text += value + (item.hasEOL ? "\n" : " ");
+        }
         text += "\n";
       }
     } finally {
@@ -29,7 +62,8 @@ export async function parseFile(file: File) {
         /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ue000-\uf8ff]/g,
         " ",
       )
-      .replace(/(^|\s)(?:Ó|½|¯|\[)(?=\s{2,})/gm, "$1");
+      .replace(/(^|\s)(?:Ó|½|¯|\[)(?=\s{2,})/gm, "$1")
+      .replace(/[ \t]+/g, " ");
   } else if (/\.docx$/i.test(file.name)) {
     const { unzipSync } = await import("fflate");
     let total = 0;

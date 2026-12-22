@@ -1087,3 +1087,32 @@ nav .navGroup button:hover {
 .pageFrame + .pageFrame {
   margin-top: 10px;
 }
+.zoomResume {
+  margin: auto;
+  width: min(950px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  border: 0;
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+}
+.zoomResume::backdrop {
+  background: #071a32aa;
+}
+.zoomBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+}
+.zoomPages {
+  background: #eef2f7;
+  max-height: calc(94dvh - 68px);
+  padding: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.zoomPages .pageFrame {
+  min-width: 780px;
+}

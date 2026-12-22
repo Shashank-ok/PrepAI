@@ -1717,15 +1717,21 @@ export default function App() {
             ))}
           </div>
           <ProfileFields />
+          <small>
+            Use a blank line between roles, degrees or projects. Start each
+            achievement with a dash. Put dates and location on one line
+            separated by |.
+          </small>
           {Object.entries({
             Summary: "A brief introduction or career objective",
             Experience:
-              "Role and employer, dates and location\n- What you built and the result",
+              "Software Engineer\nExample Labs\nJan 2023 – Present | Pune\n- Reduced API latency by 30%",
             "Technical skills":
-              "Languages, frameworks and tools, one group per line",
-            Education: "Degree, institution, dates and grade",
+              "Languages: Java, Python\nFrameworks: Spring Boot, Django",
+            Education:
+              "B.Tech, Computer Science · 8.5 CGPA\nExample University\n2019 – 2023",
             Projects:
-              "Project name and link\n- Tools used and what you achieved",
+              "Project name | https://example.com\n- Tech used: Java, SQL\n- What you built and the result",
             Achievements: "- Awards, contests or rankings",
             Coursework: "Relevant subjects",
             Certifications: "Credential, issuer and date",

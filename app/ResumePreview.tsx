@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Maximize2, X } from "lucide-react";
 import type { Version } from "./engine";
 import { label, webLink } from "./resume";
 import type { generatePDF } from "./exportResume";
@@ -66,6 +66,7 @@ export function ResumePreview({
   }>();
   const [failed, fail] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [expanded, expand] = useState(false);
   const pdf =
     result?.text === text && result.links === links ? result.pdf : null;
   useEffect(() => {
@@ -103,13 +104,37 @@ export function ResumePreview({
       const { word, saveBlob } = await import("./exportResume");
       const file = (name || "Resume").replace(/\.(docx|pdf)$/i, "");
       if (kind === "pdf") saveBlob(pdf.blob, file + ".pdf");
-      else await word(text, file, links, pdf.size);
+      else if (kind === "tex") {
+        const { latex } = await import("./latex");
+        saveBlob(
+          new Blob([latex(text, links, pdf.size)], {
+            type: "application/x-tex",
+          }),
+          file + ".tex",
+        );
+      } else await word(text, file, links, pdf.size);
     } catch (e) {
       onError(e);
     } finally {
       setDownloading(false);
     }
   }
+  const pages = pdf?.pages.map((page, i) => (
+    <div className="pageFrame" key={i}>
+      <img alt={"Resume preview, page " + (i + 1)} src={page.src} />
+      {page.anchors.map((a, j) => (
+        <a
+          key={j}
+          href={a.href}
+          style={a.style}
+          aria-label={a.href}
+          title={a.href}
+          target="_blank"
+          rel="noreferrer"
+        />
+      ))}
+    </div>
+  ));
   return (
     <>
       <small className="pageNote" role="status">
@@ -147,24 +172,43 @@ export function ResumePreview({
             <Download />
             DOCX
           </button>
+          <button
+            className="secondary"
+            title="Download editable LaTeX source for Overleaf"
+            disabled={!pdf || downloading}
+            onClick={() => download("tex")}
+          >
+            <Download />
+            LaTeX (.tex)
+          </button>
         </div>
       )}
-      {pdf?.pages.map((page, i) => (
-        <div className="pageFrame" key={i}>
-          <img alt={"Resume preview, page " + (i + 1)} src={page.src} />
-          {page.anchors.map((a, j) => (
-            <a
-              key={j}
-              href={a.href}
-              style={a.style}
-              aria-label={a.href}
-              title={a.href}
-              target="_blank"
-              rel="noreferrer"
-            />
-          ))}
-        </div>
-      ))}
+      {pdf && (
+        <button className="link" onClick={() => expand(true)}>
+          <Maximize2 />
+          Enlarge preview
+        </button>
+      )}
+      {expanded && (
+        <dialog
+          className="zoomResume"
+          aria-label="Full size resume"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onClose={() => expand(false)}
+        >
+          <div className="zoomBar">
+            <strong>Resume preview</strong>
+            <button className="secondary" onClick={() => expand(false)}>
+              <X />
+              Close preview
+            </button>
+          </div>
+          <div className="zoomPages">{pages}</div>
+        </dialog>
+      )}
+      {pages}
       {pdf && pdf.count > 3 && (
         <small>Preview shows the first three pages.</small>
       )}
