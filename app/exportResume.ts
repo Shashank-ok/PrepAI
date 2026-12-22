@@ -305,8 +305,11 @@ export async function word(
   text: string,
   name: string,
   links: string[] | undefined,
-  size: number,
+  pdfSize: number,
 ) {
+  // Arial wraps earlier than the PDF's Roboto. Give compact Word layouts
+  // half a point of headroom so the table can start below the header.
+  const size = pdfSize <= 10.5 ? Math.max(9, pdfSize - 0.5) : pdfSize;
   const {
     Document,
     Packer,
