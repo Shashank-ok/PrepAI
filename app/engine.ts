@@ -16,6 +16,7 @@ export type Version = {
   text: string;
   date: string;
   classic: boolean;
+  links?:string[];
 };
 export type Job = {
   id: string;

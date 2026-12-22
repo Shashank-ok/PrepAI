@@ -16,6 +16,8 @@
   "type": "module",
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fortawesome/free-brands-svg-icons": "^7.3.1",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@playwright/test": "^1.66.1",
     "@supabase/supabase-js": "^2.121.0",
     "@tailwindcss/postcss": "^4.3.5",
@@ -28,6 +30,7 @@
     "mammoth": "^1.13.1",
     "next": "^16.5.3",
     "pdfjs-dist": "^6.5.438",
+    "pdfmake": "^0.3.16",
     "prettier": "^3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

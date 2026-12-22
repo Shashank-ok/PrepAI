@@ -28,7 +28,6 @@ import {
   Plus,
   Trash2,
   Download,
-  Printer,
   MapPin,
   ExternalLink,
   LogOut,
@@ -58,8 +57,9 @@ import {
   type Scan,
   type Version,
 } from "./engine";
-import { parseFile, word, localReview, resumeLines, formats } from "./files";
-import { useLayoutEffect } from "react";
+import { parseFile, localReview } from "./files";
+import { ResumePreview, ProfileFields } from "./ResumePreview";
+import { readProfiles, detected } from "./resume";
 import { createClient } from "@supabase/supabase-js";
 const cloud =
   process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -141,59 +141,7 @@ async function api(action: string, body: object = {}) {
   if (!r.ok) throw Error(value.error);
   return value;
 }
-function ResumePage({ text, fit }: { text: string; fit: { current: number } }) {
-  const sheet = useRef<HTMLDivElement>(null);
-  const [warning, warn] = useState(false);
-  useLayoutEffect(() => {
-    const page = sheet.current!;
-    const box = page.parentElement!;
-    const resize = () => {
-      const scale = Math.min(1, box.clientWidth / page.offsetWidth);
-      page.style.transform = "scale(" + scale + ")";
-      box.style.height =
-        Math.ceil(Math.max(page.offsetHeight, (297 * 96) / 25.4) * scale) +
-        "px";
-    };
-    const target = (297 * 96) / 25.4;
-    for (const [index, style] of formats.entries()) {
-      fit.current = index;
-      page.style.fontSize = style.size + "pt";
-      page.style.lineHeight = style.leading + "pt";
-      page.style.setProperty("--gap", style.gap + "pt");
-      if (page.offsetHeight <= target - 18) break;
-    }
-    warn(page.offsetHeight > target);
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [text, fit]);
-  return (
-    <>
-      <small className="pageNote" role="status">
-        {!text.trim()
-          ? "A4 · Single column"
-          : warning
-            ? "Over one page. Shorten the least relevant details to fit. All text will be exported."
-            : "Fits one A4 page in the preview"}
-      </small>
-      <div className="pageFrame">
-        <div className="resumeSheet" ref={sheet}>
-          {resumeLines(text).map(({ kind, value }, i) => (
-            <div key={i} className={"cv-" + kind}>
-              {value}
-            </div>
-          ))}
-          {!text.trim() && (
-            <span>Start typing or build a draft from your details.</span>
-          )}
-        </div>
-      </div>
-    </>
-  );
-}
 export default function App() {
-  const fit = useRef(0);
   const [page, P] = useState(1),
     [mobile, M] = useState(false),
     [small, S] = useState(false),
@@ -368,12 +316,12 @@ export default function App() {
       B(false);
     }
   }
-  function builder(v: Version = blankVersion()) {
+  function builder(v: Version = blankVersion(), review = false) {
     gate(() => {
       V(v);
       L("");
       P(2);
-      O("");
+      O(review ? "Review profile links" : "");
       window.scrollTo(0, 0);
     });
   }
@@ -706,11 +654,14 @@ export default function App() {
             <button
               className="primary"
               onClick={() =>
-                builder({
-                  ...blankVersion(),
-                  name: s.title,
-                  text: tailor(s.resume, s.jd, s.highlights),
-                })
+                builder(
+                  {
+                    ...blankVersion(),
+                    name: s.title,
+                    text: tailor(s.resume, s.jd, s.highlights),
+                  },
+                  true,
+                )
               }
             >
               <Sparkles />
@@ -935,9 +886,9 @@ export default function App() {
       <>
         <div className="sectionTitle">
           <h2>Resume Builder</h2>
-          <button className="link" onClick={() => O("Build from details")}>
+          <button className="link" onClick={() => O("Build from scratch")}>
             <Plus />
-            Build from details
+            Build from scratch
           </button>
         </div>
         <div className="pair">
@@ -951,11 +902,37 @@ export default function App() {
               Use a separate line for your name, section headings and each
               bullet. Start bullets with a dash.
             </small>
+            <button
+              className="secondary"
+              onClick={() => O("Review profile links")}
+            >
+              <ExternalLink />
+              Profile links ({(draft.links ?? detected(draft.text)).length})
+            </button>
             <textarea
               className="edit"
               value={draft.text}
-              placeholder="Type or paste your resume, or choose Build from details…"
-              onChange={(e) => patch({ text: e.target.value })}
+              placeholder="Type or paste your resume, or choose Build from scratch…"
+              onChange={(e) => {
+                const text = e.target.value;
+                const before = detected(draft.text),
+                  after = detected(text);
+                patch({
+                  text,
+                  ...(draft.links && before.join() !== after.join()
+                    ? {
+                        links: [
+                          ...new Set([
+                            ...draft.links.filter(
+                              (url) => !before.includes(url),
+                            ),
+                            ...after,
+                          ]),
+                        ].slice(0, 12),
+                      }
+                    : {}),
+                });
+              }}
             />
             <div className="tools">
               <button className="primary" onClick={saveVersion}>
@@ -976,7 +953,12 @@ export default function App() {
                   let f = e.target.files?.[0];
                   if (f)
                     try {
-                      patch({ text: await parseFile(f), name: f.name });
+                      patch({
+                        text: await parseFile(f),
+                        name: f.name,
+                        links: undefined,
+                      });
+                      O("Review profile links");
                     } catch {
                       N("Could not read this document.");
                     }
@@ -997,7 +979,12 @@ export default function App() {
                 </option>
               ))}
             </select>
-            <ResumePage text={(previous || draft).text} fit={fit} />
+            <ResumePreview
+              value={previous || draft}
+              compare={!!previous}
+              ask={() => O("Review profile links")}
+              onError={error}
+            />
             {previous ? (
               <button
                 className="secondary"
@@ -1010,30 +997,7 @@ export default function App() {
                 <RotateCcw />
                 Restore to editor
               </button>
-            ) : (
-              <div className="tools">
-                <button
-                  className="secondary"
-                  disabled={!draft.text.trim()}
-                  onClick={() =>
-                    word(draft.text, draft.name || "Resume", fit.current).catch(
-                      error,
-                    )
-                  }
-                >
-                  <Download />
-                  DOCX
-                </button>
-                <button
-                  className="secondary"
-                  disabled={!draft.text.trim()}
-                  onClick={() => window.print()}
-                >
-                  <Printer />
-                  Print / Save PDF
-                </button>
-              </div>
-            )}
+            ) : null}
           </section>
         </div>
       </>
@@ -1625,16 +1589,43 @@ export default function App() {
         </form>
       );
     }
-    if (modal === "Build from details")
+    if (modal === "Review profile links")
+      return (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            try {
+              const links = readProfiles(new FormData(e.currentTarget));
+              V({ ...draft, links });
+              O("");
+              N("Profile links updated. Your resume is ready to download.");
+            } catch (e) {
+              error(e);
+            }
+          }}
+        >
+          <ProfileFields links={draft.links ?? detected(draft.text)} />
+          <button className="primary">Use these details</button>
+        </form>
+      );
+    if (modal === "Build from scratch")
       return (
         <form
           className="form"
           onSubmit={async (e) => {
             e.preventDefault();
             let f = new FormData(e.currentTarget);
+            let links: string[];
+            try {
+              links = readProfiles(f);
+            } catch (e) {
+              error(e);
+              return;
+            }
             const description = String(f.get("targetJD") || "").trim();
             f.delete("targetJD");
-            const skills = String(f.get("Skills") || "").trim();
+            const skills = String(f.get("Technical skills") || "").trim();
             const target = String(f.get("Target role") || "").trim();
             if (!String(f.get("Summary") || "").trim() && skills && target)
               f.set(
@@ -1646,10 +1637,22 @@ export default function App() {
                   ".",
               );
             const fullName = String(f.get("Full name")).trim();
-            const header =
-              fullName + "\n" + String(f.get("Contact details")).trim();
-            f.delete("Full name");
-            f.delete("Contact details");
+            if (!fullName) {
+              N("Enter your name to start the resume.");
+              return;
+            }
+            const contactFields = [
+              "Full name",
+              "Email",
+              "Second email",
+              "Phone",
+              "Location",
+            ];
+            const header = contactFields
+              .map((k) => String(f.get(k) || "").trim())
+              .filter(Boolean)
+              .join("\n");
+            for (const k of contactFields) f.delete(k);
             let text = [
               header,
               ...Array.from(f.entries())
@@ -1678,24 +1681,58 @@ export default function App() {
               ...blankVersion(),
               name: fullName + " resume",
               text,
+              links: [...new Set([...links, ...detected(text)])].slice(0, 12),
             });
             O("");
           }}
         >
-          {[
-            "Full name",
-            "Contact details",
-            "Target role",
-            "Summary",
-            "Skills",
-            "Experience",
-            "Projects",
-            "Education",
-            "Certifications",
-          ].map((k, i) => (
+          <small>
+            Fill in the sections you want. Leave the others blank. Creating a
+            draft replaces the current editor text, so save any work you want to
+            keep first.
+          </small>
+          <div className="pair">
+            {[
+              "Full name",
+              "Target role",
+              "Email",
+              "Second email",
+              "Phone",
+              "Location",
+            ].map((k) => (
+              <label key={k}>
+                {k}
+                <input
+                  name={k}
+                  required={k === "Full name"}
+                  type={
+                    k.includes("mail")
+                      ? "email"
+                      : k === "Phone"
+                        ? "tel"
+                        : "text"
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <ProfileFields />
+          {Object.entries({
+            Summary: "A brief introduction or career objective",
+            Experience:
+              "Role and employer, dates and location\n- What you built and the result",
+            "Technical skills":
+              "Languages, frameworks and tools, one group per line",
+            Education: "Degree, institution, dates and grade",
+            Projects:
+              "Project name and link\n- Tools used and what you achieved",
+            Achievements: "- Awards, contests or rankings",
+            Coursework: "Relevant subjects",
+            Certifications: "Credential, issuer and date",
+          }).map(([k, hint]) => (
             <label key={k}>
               {k}
-              <textarea required={i < 2} name={k} />
+              <textarea placeholder={hint} name={k} />
             </label>
           ))}
           {cloud && (
@@ -2010,7 +2047,13 @@ export default function App() {
             if (e.target === e.currentTarget) O("");
           }}
         >
-          <section role="dialog" aria-modal="true" className="card modal">
+          <section
+            role="dialog"
+            aria-modal="true"
+            className={
+              "card modal" + (modal === "Build from scratch" ? " scratch" : "")
+            }
+          >
             <div className="sectionTitle">
               <h2>{modal}</h2>
               <button aria-label="Close" onClick={() => O("")}>

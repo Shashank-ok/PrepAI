@@ -67,6 +67,15 @@ const workspace = z.object({
       date: z.string(),
       text: z.string(),
       classic: z.boolean(),
+      links: z
+        .array(
+          z
+            .string()
+            .max(1024)
+            .regex(/^https:\/\//i),
+        )
+        .max(12)
+        .optional(),
     }),
   ),
   jobs: z.array(

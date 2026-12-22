@@ -746,44 +746,6 @@ nav .navGroup button:hover {
   width: 100%;
   min-width: 0;
 }
-.resumeSheet {
-  width: 210mm;
-  padding: 12mm 13mm;
-  font-family: Arial, sans-serif;
-  color: #202b35;
-  background: white;
-  overflow-wrap: anywhere;
-  transform-origin: top left;
-  position: absolute;
-  top: 0;
-  left: 0;
-}
-.cv-name {
-  font-weight: bold;
-  font-size: 20pt;
-  line-height: 25pt;
-  color: #153e59;
-}
-.cv-contact {
-  color: #394e60;
-}
-.cv-role {
-  margin-top: calc(var(--gap) / 2);
-  font-weight: bold;
-}
-.cv-heading {
-  margin-top: var(--gap);
-  margin-bottom: 2pt;
-  break-after: avoid;
-  font-weight: bold;
-  color: #153e59;
-  letter-spacing: 0.04em;
-  border-bottom: 0.65pt solid #8196a8;
-}
-.cv-bullet {
-  padding-left: 11pt;
-  text-indent: -11pt;
-}
 .edit {
   min-height: 410px;
 }
@@ -1092,10 +1054,36 @@ nav .navGroup button:hover {
     box-shadow: none;
     outline: none;
   }
-  .resumeSheet {
-    position: static;
-    transform: none !important;
-    padding: 0;
-    width: 100%;
-  }
+}
+.modal.scratch {
+  width: min(690px, 100%);
+}
+.profiles {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+.profiles legend {
+  font-weight: 750;
+  padding: 0 4px;
+}
+.pageFrame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pageFrame a {
+  position: absolute;
+  border-radius: 0;
+}
+.pageFrame a:hover,
+.pageFrame a:focus-visible {
+  outline: 1px solid var(--green);
+  background: #00857218;
+}
+.pageFrame + .pageFrame {
+  margin-top: 10px;
 }

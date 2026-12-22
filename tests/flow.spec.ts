@@ -7,6 +7,9 @@ test.use({
 test("scan, recover, claim, tailor and track", async ({ page }) => {
   test.setTimeout(90000);
   page.on("pageerror", (e) => console.error(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text().slice(0, 250));
+  });
   const click = async (name: string) =>
     page
       .getByRole("button", { name, exact: true })
@@ -27,6 +30,10 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   await page.locator("[name=email]").fill("test" + Date.now() + "@example.com");
   await page.locator("[name=password]").fill("example-1234");
   await click("Create account");
+  await page.getByLabel("GitHub").fill("https://github.com/example");
+  await page.getByLabel("LinkedIn").fill("https://www.linkedin.com/in/example");
+  await page.getByLabel("LeetCode").fill("https://leetcode.com/u/example/");
+  await click("Use these details");
   await click("Save version");
   await expect(page.getByText("New version saved")).toBeVisible();
   const dl = page.waitForEvent("download");
@@ -34,7 +41,25 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   const download = await dl;
   await download.saveAs("test-results/sample.docx");
   const path = await download.path();
-  const pdf = await page.pdf({ preferCSSPageSize: true });
+  const directPDF = async (file: string) => {
+    const pending = page.waitForEvent("download");
+    await click("Download PDF");
+    const downloaded = await pending;
+    await downloaded.saveAs("test-results/" + file + ".pdf");
+    return (await import("fs/promises")).readFile(await downloaded.path());
+  };
+  const pdf = await directPDF("resume");
+  for (const uri of [
+    "https://github.com/example",
+    "https://www.linkedin.com/in/example",
+    "https://leetcode.com/u/example/",
+    "mailto:aarav@example.com",
+    "tel:+919000000000",
+  ])
+    expect(pdf.toString("latin1")).toContain("/URI (" + uri + ")");
+  await expect(
+    page.locator('.pageFrame a[href="https://github.com/example"]').first(),
+  ).toBeVisible();
   const countPages = (buffer: Buffer) =>
     buffer.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length;
   expect(countPages(pdf)).toBe(1);
@@ -52,12 +77,10 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   const denseDownload = page.waitForEvent("download");
   await click("DOCX");
   await (await denseDownload).saveAs("test-results/dense.docx");
-  expect(countPages(await page.pdf({ preferCSSPageSize: true }))).toBe(1);
+  expect(countPages(await directPDF("dense"))).toBe(1);
   await page.locator(".edit").fill(dense.repeat(3));
-  await expect(page.locator(".pageNote")).toContainText("Over one page");
-  expect(
-    countPages(await page.pdf({ preferCSSPageSize: true })),
-  ).toBeGreaterThan(1);
+  await expect(page.locator(".pageNote")).toContainText("pages.");
+  expect(countPages(await directPDF("long"))).toBeGreaterThan(1);
   await page.locator(".edit").fill(sampleResume);
   await click("Scan History");
   await page.locator(".row").first().click();
@@ -75,10 +98,26 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
     "Test Corp",
   );
   await click("Resume Builder");
-  await click("Build from details");
+  await click("Build from scratch");
   await page.getByLabel("Full name").fill("Test Candidate");
-  await page.getByLabel("Contact details").fill("test@example.invalid");
+  await page.getByLabel("Email", { exact: true }).fill("test@example.invalid");
+  await page.getByLabel("Phone", { exact: true }).fill("+91 90000 00000");
+  await page.getByLabel("Target role").fill("Software Engineer");
+  await page.getByLabel("Location").fill("Bengaluru, India");
+  await page.getByLabel("GitHub").fill("https://github.com/example");
+  await page.getByLabel("LinkedIn").fill("https://www.linkedin.com/in/example");
+  await page.getByLabel("LeetCode").fill("https://leetcode.com/u/example/");
+  await page
+    .getByLabel("Experience", { exact: true })
+    .fill("Developer at Example Labs\n- Built an API for sales records");
+  await page
+    .getByLabel("Education", { exact: true })
+    .fill("B.Tech in Computer Science\nExample University");
+  await page
+    .getByLabel("Projects", { exact: true })
+    .fill("Data analysis dashboard\n- Implemented SQL report generation");
   await click("Create draft");
+  await directPDF("scratch");
   await expect(page.getByPlaceholder("Resume name")).toHaveValue(
     "Test Candidate resume",
   );
@@ -154,6 +193,9 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
     buffer: await (await import("fs/promises")).readFile(path),
   });
   await expect(page.getByLabel("Resume text")).toHaveValue(/Aarav/);
+  await expect(page.getByLabel("Resume text")).toHaveValue(
+    /github\.com\/example/,
+  );
 
   await page.locator("[type=file]").setInputFiles({
     name: "resume.pdf",
@@ -162,6 +204,12 @@ test("scan, recover, claim, tailor and track", async ({ page }) => {
   });
   await expect(page.getByText("resume.pdf")).toBeVisible({ timeout: 10000 });
   await expect(page.getByLabel("Resume text")).toHaveValue(/Aarav/);
+  await expect(page.getByLabel("Resume text")).toHaveValue(
+    /linkedin\.com\/in\/example/,
+  );
+  await expect(page.getByLabel("Resume text")).not.toHaveValue(
+    /onrender\.com|PrepAI/,
+  );
 });
 test("mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

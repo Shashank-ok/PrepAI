@@ -1,5 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { detected, readProfiles, structure } from "../app/resume.ts";
+test("reviewed URLs override imported links and reject misleading hosts", () => {
+  const t =
+    "Example Name +91-9000000000\none@example.org | two@example.org\ngithub.com/candidate\nhttps://github.com/candidate/project\nEDUCATION\nUniversity\nEXPERIENCE\nDeveloper";
+  assert.deepEqual(detected(t), ["https://github.com/candidate"]);
+  const form = new FormData();
+  form.set("profile-GitHub", "github.com.evil.example/account");
+  assert.throws(() => readProfiles(form));
+  form.set("profile-GitHub", "github.com/reviewed");
+  form.set("profile-Other", "codeforces.com/profile/example");
+  const cv = structure(t, readProfiles(form));
+  assert.equal(cv.name, "Example Name");
+  assert.equal(cv.contacts.filter((c) => c.icon === "mail").length, 2);
+  assert.deepEqual(
+    cv.contacts.filter((c) => c.href?.startsWith("https:")).map((c) => c.href),
+    ["https://github.com/reviewed", "https://codeforces.com/profile/example"],
+  );
+  assert.equal(cv.left[0].text, "EXPERIENCE");
+  assert.equal(cv.right[0].text, "EDUCATION");
+});
 test("tailoring replaces the generated target section on repeat edits", () => {
   const original =
     "Name\nname@example.invalid\n\nTarget role\nDeveloper\n\nSkills\nJava";
