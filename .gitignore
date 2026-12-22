@@ -8,3 +8,7 @@ public/pdf.worker.min.mjs
 test-results/
 playwright-report/
 next-env.d.ts
+
+# Local agent instructions
+AGENTS.md
+agents.md
